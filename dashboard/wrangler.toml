@@ -5,6 +5,10 @@ compatibility_date = "2026-12-01"
 # Lives on the Webmaster@w4trc.org Cloudflare account.
 account_id = "4b724b576c4285b15dfd8aa32fc83af7"
 
+# Shared section map + Leaflet, copied in by `npm run assets` (predev/predeploy).
+[assets]
+directory = "./public"
+
 [[rules]]
 type = "Text"
 globs = ["**/*.html"]

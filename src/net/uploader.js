@@ -69,7 +69,7 @@ class Uploader {
     const score = cfg.stats.score;
     const power = rules.power.find((p) => p.id === cfg.event.power) || rules.power.find((p) => p.id === 'low');
     const events = [
-      { op: 'event', event: { id: eventId, call: cfg.event.call, gota_call: cfg.event.gotaCall || '', class: cfg.event.class, section: cfg.event.section, power_mult: power.multiplier, bonus: score.bonus + score.gotaBonus, gota_bonus: score.gotaBonus, club: cfg.event.club || '' } },
+      { op: 'event', event: { id: eventId, call: cfg.event.call, gota_call: cfg.event.gotaCall || '', class: cfg.event.class, section: cfg.event.section, power_mult: power.multiplier, bonus: score.bonus + score.gotaBonus, gota_bonus: score.gotaBonus, bonus_lines: (score.bonusLines || []).map((l) => ({ label: l.label, points: l.points })), club: cfg.event.club || '' } },
       { op: 'station', station: { id: this.store.stationId, event: eventId, name: cfg.station.name || '', operator: cfg.station.operator || '', band: cfg.station.band, mode: cfg.station.mode, role: cfg.station.role } },
     ];
 

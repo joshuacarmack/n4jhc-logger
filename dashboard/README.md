@@ -50,8 +50,14 @@ npm test                  # in another; runs test/smoke.mjs against localhost:87
 3. `npx wrangler secret put INGEST_SECRET` with a new secret for 2027.
 4. `npm run deploy`.
 
-## Still to do
+## Map and assets
 
-- Self-hosted map: replace the runtime fetches (unpkg Leaflet, CARTO tiles, third-party state
-  outlines) with a section-level GeoJSON shared with the logger's offline map.
-- Show `stations`, GOTA count and the score breakdown on the page.
+`npm run assets` (run automatically before `dev` and `deploy`) copies `../assets/geo/sections.geojson`
+(built by the logger's `scripts/build-section-map.js`) and Leaflet into `public/`, which the Worker
+serves as static assets. The page draws real section borders and makes no third-party requests.
+
+## Page
+
+Score card: QSO points × power multiplier, bonus lines (from the logger's `event.bonus_lines`),
+GOTA bonus, claimed score. Stations table: QSOs and points per station from `qso.station`, merged
+with each station's heartbeat (green dot = seen in the last 5 minutes).

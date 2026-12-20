@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>W4TRC Field Day</title>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<link rel="stylesheet" href="/vendor/leaflet/leaflet.css"/>
 <style>
 :root {
   --bg:      #0f0f0f;
@@ -174,8 +174,23 @@ nav {
 }
 .op-count { width: 32px; font-size: 0.82rem; font-weight: 700; }
 
+/* ── Score breakdown / stations ── */
+.kv { display: flex; flex-direction: column; gap: 6px; font-size: 0.82rem; }
+.kv-row { display: flex; justify-content: space-between; gap: 12px; }
+.kv-row .k { color: var(--muted); }
+.kv-row .v { font-weight: 700; font-variant-numeric: tabular-nums; }
+.kv-row.total { border-top: 1px solid var(--border); padding-top: 6px; margin-top: 2px; font-size: 0.95rem; }
+.kv-row.total .v { color: #a78bfa; }
+.kv-sub { font-size: 0.72rem; color: var(--muted); padding-left: 10px; }
+.st-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+.st-table th { text-align: left; font-size: 0.65rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; font-weight: 700; padding: 0 6px 6px 0; }
+.st-table td { padding: 4px 6px 4px 0; border-top: 1px solid var(--surface2); font-variant-numeric: tabular-nums; }
+.st-table td.num, .st-table th.num { text-align: right; }
+.live-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #444; margin-right: 6px; vertical-align: middle; }
+.live-dot.on { background: var(--green); box-shadow: 0 0 5px var(--green); }
+
 /* ── Map ── */
-#section-map { height: 450px; width: 100%; border-radius: 10px; background: #0d0d0d; }
+#section-map { height: 520px; width: 100%; border-radius: 10px; background: #0d0d0d; }
 .leaflet-tooltip {
   background: #1a1a1a; border: 1px solid #2e2e2e;
   color: #e8e8e8; font-size: 12px; box-shadow: none;
@@ -282,7 +297,7 @@ nav {
     </div>
     <div class="stat-card">
       <div class="val" id="score" style="color:#a78bfa">—</div>
-      <div class="lbl">Est. points</div>
+      <div class="lbl">Claimed score</div>
     </div>
   </div>
 
@@ -308,6 +323,18 @@ nav {
     <div class="card">
       <div class="card-title">Recent QSOs</div>
       <div class="qso-list" id="qso-list"></div>
+    </div>
+
+    <!-- Score breakdown -->
+    <div class="card">
+      <div class="card-title">Score</div>
+      <div class="kv" id="score-breakdown"></div>
+    </div>
+
+    <!-- Stations -->
+    <div class="card" style="grid-column: span 2">
+      <div class="card-title">Stations</div>
+      <div id="stations"></div>
     </div>
 
     <!-- Cumulative chart -->
@@ -568,6 +595,70 @@ function renderOperators(byOp) {
   document.getElementById('op-list').innerHTML = html;
 }
 
+function kv(k, v, cls) {
+  return '<div class="kv-row' + (cls ? ' ' + cls : '') + '"><span class="k">' + k + '</span><span class="v">' + v + '</span></div>';
+}
+function n0(v) { return Number(v || 0).toLocaleString(); }
+
+function renderScore(d) {
+  var mult = d.powerMult || 1;
+  var gotaBonus = d.gotaBonus || 0;
+  var otherBonus = Math.max(0, (d.bonus || 0) - gotaBonus);
+  var html = '';
+  var info = d.eventInfo || {};
+  if (info.call || info.class) {
+    html += '<div class="kv-sub" style="padding:0 0 4px">' + esc([info.call, info.class, info.section].filter(Boolean).join(' · ')) +
+            (info.gotaCall ? ' · GOTA ' + esc(info.gotaCall) : '') + '</div>';
+  }
+  html += kv('QSO points', n0(d.qsoPoints));
+  html += kv('Power multiplier', '×' + mult);
+  html += kv('QSO score', n0((d.qsoPoints || 0) * mult));
+  html += kv('Bonus points', n0(otherBonus));
+  var lines = d.bonusLines || [];
+  for (var i = 0; i < lines.length; i++) {
+    html += '<div class="kv-sub">' + esc(lines[i].label) + ' · ' + n0(lines[i].points) + '</div>';
+  }
+  html += kv('GOTA bonus' + (d.gotaQsos ? ' (' + d.gotaQsos + ' QSOs)' : ''), n0(gotaBonus));
+  html += kv('Claimed score', n0(d.score), 'total');
+  document.getElementById('score-breakdown').innerHTML = html;
+}
+
+function ago(sec) {
+  if (!sec) return '—';
+  var s = Math.max(0, Math.floor(Date.now() / 1000 - sec));
+  if (s < 60) return s + 's ago';
+  if (s < 3600) return Math.floor(s / 60) + 'm ago';
+  return Math.floor(s / 3600) + 'h ago';
+}
+
+function renderStations(d) {
+  // Merge QSO totals per station with each station's last heartbeat.
+  var rows = {};
+  (d.byStation || []).forEach(function(s) { rows[s.station || '—'] = { name: s.station || '—', count: s.count, points: s.points, gota: s.gota, last: s.last }; });
+  (d.stations || []).forEach(function(h) {
+    var key = h.name || h.id;
+    var r = rows[key] || (rows[key] = { name: key, count: 0, points: 0, gota: 0, last: 0 });
+    r.operator = h.operator; r.band = h.band; r.mode = h.mode; r.role = h.role;
+    r.seen = h.updated ? Math.floor(Date.parse(h.updated) / 1000) : 0;
+  });
+  var list = Object.keys(rows).map(function(k) { return rows[k]; }).sort(function(a, b) { return b.count - a.count; });
+  if (list.length === 0) {
+    document.getElementById('stations').innerHTML = '<p style="color:var(--muted);font-size:0.8rem">No stations yet</p>';
+    return;
+  }
+  var html = '<table class="st-table"><tr><th>Station</th><th>Operator</th><th>Band / mode</th><th class="num">QSOs</th><th class="num">Points</th><th class="num">Last QSO</th></tr>';
+  list.forEach(function(r) {
+    var on = r.seen && (Date.now() / 1000 - r.seen) < 300;
+    html += '<tr><td><span class="live-dot' + (on ? ' on' : '') + '" title="' + (r.seen ? 'Seen ' + ago(r.seen) : 'No heartbeat') + '"></span>' +
+      esc(r.name) + (r.role === 'gota' ? ' <span style="color:var(--yellow);font-size:0.65rem">GOTA</span>' : '') + '</td>' +
+      '<td>' + esc(r.operator || '') + '</td>' +
+      '<td>' + esc([r.band, r.mode].filter(Boolean).join(' ')) + '</td>' +
+      '<td class="num">' + n0(r.count) + '</td><td class="num">' + n0(r.points) + '</td>' +
+      '<td class="num" style="color:var(--muted)">' + ago(r.last) + '</td></tr>';
+  });
+  document.getElementById('stations').innerHTML = html + '</table>';
+}
+
 async function fetchStats() {
   try {
     var res = await fetch('/api/stats');
@@ -598,6 +689,8 @@ async function fetchStats() {
 
     renderBands(d.byBand || []);
     renderOperators(d.byOperator || []);
+    renderScore(d);
+    renderStations(d);
     renderRecent(d.recent || [], newSections);
     renderSections(worked, newSections);
     updateMap(worked);
@@ -614,99 +707,49 @@ async function fetchStats() {
 fetchStats();
 setInterval(fetchStats, 10000);
 </script>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="/vendor/leaflet/leaflet.js"></script>
 <script>
 // ── Section map ──────────────────────────────────────────────────────────────
-
-// State/province name → ARRL sections (state name matches GeoJSON properties.name)
-var STATE_SECTIONS = {
-  "Connecticut":["CT"], "Massachusetts":["EMA","WMA"],
-  "Maine":["ME"], "New Hampshire":["NH"], "Rhode Island":["RI"], "Vermont":["VT"],
-  "New York":["ENY","NLI","NNY","WNY"], "New Jersey":["NNJ","SNJ"],
-  "Delaware":["DE"], "Pennsylvania":["EPA","WPA"], "Maryland":["MDC"],
-  "Illinois":["IL"], "Indiana":["IN"], "Wisconsin":["WI"],
-  "Kentucky":["KY"], "Michigan":["MI"], "Ohio":["OH"],
-  "Minnesota":["MN"], "North Dakota":["ND"], "South Dakota":["SD"],
-  "Arkansas":["AR"], "Louisiana":["LA"], "Mississippi":["MS"], "Tennessee":["TN"],
-  "Iowa":["IA"], "Kansas":["KS"], "Missouri":["MO"], "Nebraska":["NE"],
-  "Colorado":["CO"], "New Mexico":["NM"], "Utah":["UT"], "Wyoming":["WY"],
-  "Alaska":["AK"], "Washington":["EWA","WWA"],
-  "Idaho":["ID"], "Montana":["MT"], "Oregon":["OR"],
-  "California":["EB","LAX","ORG","SCV","SB","SDG","SF","SJV","SV"],
-  "Nevada":["NV"], "Arizona":["AZ"],
-  "Alabama":["AL"], "Georgia":["GA"], "Florida":["NFL","SFL","WCF"],
-  "North Carolina":["NC"], "South Carolina":["SC"],
-  "Virginia":["VA"], "West Virginia":["WV"],
-  "Texas":["NTX","STX","WTX"], "Oklahoma":["OK"],
-};
-
-var PROVINCE_SECTIONS = {
-  "Alberta":["AB"], "British Columbia":["BC"],
-  "Ontario":["GH","ONE","ONN","ONS"],
-  "Manitoba":["MB"], "New Brunswick":["NB"],
-  "Newfoundland and Labrador":["NL"],
-  "Nova Scotia":["NS"], "Prince Edward Island":["PE"],
-  "Quebec":["QC"], "Saskatchewan":["SK"],
-  "Northwest Territories":["TER"], "Yukon":["TER"], "Nunavut":["TER"],
-};
-
+// One shape per ARRL/RAC section, served by this Worker (/geo/sections.geojson,
+// the same file the logger draws offline). No tiles, no third-party requests.
 var mapWorked = new Set();
-var usLayer = null, caLayer = null;
+var sectionLayer = null;
 
-function geoStyle(name, mapping) {
-  var sections = mapping[name] || [];
-  if (sections.length === 0) return { fillColor:'#111', fillOpacity:0.5, color:'#222', weight:0.5 };
-  var workedCount = sections.filter(function(s){ return mapWorked.has(s); }).length;
-  if (workedCount === 0)               return { fillColor:'#1a2e1a', fillOpacity:0.8, color:'#2a3a2a', weight:1 };
-  if (workedCount === sections.length) return { fillColor:'#22c55e', fillOpacity:0.75, color:'#16a34a', weight:1 };
-  return                                      { fillColor:'#86efac', fillOpacity:0.7,  color:'#22c55e', weight:1 };
+function featureSections(f) { return f.properties.sections || [f.properties.code]; }
+
+function geoStyle(f) {
+  var secs = featureSections(f);
+  var n = secs.filter(function(s){ return mapWorked.has(s); }).length;
+  if (n === 0)           return { fillColor:'#1a2e1a', fillOpacity:0.9, color:'#2f4a2f', weight:0.8 };
+  if (n === secs.length) return { fillColor:'#22c55e', fillOpacity:0.85, color:'#16a34a', weight:1 };
+  return                        { fillColor:'#86efac', fillOpacity:0.8,  color:'#22c55e', weight:1 };
 }
 
-function geoTooltip(name, mapping) {
-  var sections = mapping[name] || [];
-  if (sections.length === 0) return null;
-  var html = '<b>' + name + '</b><br>';
-  html += sections.map(function(s) {
-    var color = mapWorked.has(s) ? '#22c55e' : '#555';
-    return '<span style="color:' + color + ';font-weight:700">' + s + '</span>';
+function geoTooltip(f) {
+  var secs = featureSections(f);
+  return '<b>' + esc(f.properties.name || f.properties.code) + '</b><br>' + secs.map(function(s) {
+    return '<span style="color:' + (mapWorked.has(s) ? '#22c55e' : '#777') + ';font-weight:700">' + esc(s) + '</span>';
   }).join(' ');
-  return html;
-}
-
-function makeLayer(data, mapping) {
-  return L.geoJSON(data, {
-    style: function(f) {
-      return geoStyle(f.properties.name, mapping);
-    },
-    onEachFeature: function(f, layer) {
-      var tip = geoTooltip(f.properties.name, mapping);
-      if (tip) layer.bindTooltip(tip, { sticky: true });
-    }
-  });
 }
 
 function updateMap(worked) {
   mapWorked = worked;
-  if (usLayer) usLayer.setStyle(function(f){ return geoStyle(f.properties.name, STATE_SECTIONS); });
-  if (caLayer) caLayer.setStyle(function(f){ return geoStyle(f.properties.name, PROVINCE_SECTIONS); });
+  if (sectionLayer) sectionLayer.setStyle(geoStyle);
 }
 
-var sectionMap = L.map('section-map', { zoomSnap: 0.5 }).setView([47, -95], 3.5);
+var sectionMap = L.map('section-map', { zoomSnap: 0.25, attributionControl: false });
+sectionMap.fitBounds([[24, -126], [58, -58]]);
 
-L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_matter_nolabels/{z}/{x}/{y}{r}.png', {
-  attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://carto.com/">CARTO</a>',
-  subdomains: 'abcd', maxZoom: 10,
-}).addTo(sectionMap);
-
-Promise.all([
-  fetch('https://raw.githubusercontent.com/PublicaMundi/MappingAPI/master/data/geojson/us-states.json').then(function(r){ return r.json(); }),
-  fetch('https://raw.githubusercontent.com/codeforgermany/click_that_hood/master/public/data/canada.geojson').then(function(r){ return r.json(); }),
-]).then(function(results) {
-  usLayer = makeLayer(results[0], STATE_SECTIONS).addTo(sectionMap);
-  caLayer = makeLayer(results[1], PROVINCE_SECTIONS).addTo(sectionMap);
+fetch('/geo/sections.geojson').then(function(r){ return r.json(); }).then(function(geo) {
+  sectionLayer = L.geoJSON(geo, {
+    style: geoStyle,
+    onEachFeature: function(f, layer) {
+      layer.bindTooltip(function(){ return geoTooltip(f); }, { sticky: true });
+    }
+  }).addTo(sectionMap);
   updateMap(lastWorked);
 }).catch(function(e) {
-  console.warn('Map GeoJSON load failed:', e);
+  console.warn('Section map load failed:', e);
 });
 </script>
 </body>
