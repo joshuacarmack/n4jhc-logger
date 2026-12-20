@@ -170,3 +170,40 @@ table.peers td.mono { font-family: var(--mono); }
 .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; background: var(--zero); }
 .dot.on { background: var(--good); }
 .dot.off { background: var(--bad); }
+
+.topbar { overflow: hidden; }
+.topbar .meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.entry-info .warnbox { margin: 0; font-size: 16px; border-color: var(--bad); }
+.ratebig { display: flex; gap: 12px; }
+.ratebox { border: var(--border-w) solid var(--line); border-radius: 8px; padding: 8px 16px; min-width: 150px; }
+.ratebox .n { font-family: var(--mono); font-size: 36px; font-weight: 700; }
+.ratebox .l { font-size: 12px; color: var(--muted); }
+.ratebars { display: flex; gap: 4px; align-items: flex-end; height: 120px; border-bottom: 1px solid var(--line); }
+.ratebars .bar { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; position: relative; }
+.ratebars .fill { background: var(--accent); border-radius: 3px 3px 0 0; min-height: 1px; }
+.ratebars .bar span { position: absolute; bottom: 2px; width: 100%; text-align: center; font-size: 11px; font-family: var(--mono); color: var(--text); }
+.ratebars .bar:last-child .fill { background: var(--good); }
+table.matrix tr.mine td { font-weight: 700; background: var(--tab-active); }
+
+/* Radio bar: status, F1-F8 messages, keyer speed, free CW */
+.rigbar { display: flex; gap: 6px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+.rig-status { font-family: var(--mono); font-weight: 700; padding: 3px 8px; border-radius: 6px; border: var(--border-w) solid var(--line); white-space: nowrap; }
+.rig-status.on { border-color: var(--good); color: var(--good); }
+.rig-status.sending { background: var(--bad); border-color: var(--bad); color: #fff; }
+.rig-status.bad { border-color: var(--bad); color: var(--bad); }
+.rig-status.off { color: var(--muted); }
+.macro-bar { display: flex; gap: 4px; flex-wrap: wrap; }
+.macro-bar button { padding: 3px 8px; font-weight: 600; }
+.macro-bar button:disabled { opacity: 0.45; }
+.macro-bar kbd { font-size: 11px; margin-right: 2px; }
+.wpm { display: inline-flex; gap: 4px; align-items: center; font-size: 13px; }
+.wpm b { font-family: var(--mono); min-width: 2ch; text-align: center; }
+.wpm button { padding: 1px 8px; }
+.cw-free { flex: 1 1 180px; min-width: 140px; font-family: var(--mono); text-transform: uppercase; }
+.macro-edit { width: 100%; border-collapse: collapse; }
+.macro-edit td, .macro-edit th { padding: 2px 4px; text-align: left; }
+.macro-edit input { width: 100%; box-sizing: border-box; }
+.macro-edit td:nth-child(3) input { font-family: var(--mono); text-transform: uppercase; }
+.deck { border-collapse: collapse; width: 100%; }
+.deck td { padding: 3px 6px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+.deck td.sel { user-select: all; word-break: break-all; font-size: 12px; }

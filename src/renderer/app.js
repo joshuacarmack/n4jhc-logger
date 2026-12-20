@@ -69,7 +69,7 @@ function renderHeader() {
   $('stationSummary').textContent = `${station.name || 'Unnamed station'} · ${role}`;
   renderOperator();
   const sc = stats.score;
-  $('scoreSummary').innerHTML = `QSOs <b>${sc.qsos}</b> · Score <b>${sc.total}</b> · Rate ${stats.rate.last60}/h · Secs ${stats.sectionsWorked.length}`;
+  $('scoreSummary').innerHTML = `QSOs <b>${sc.qsos}</b> · Score <b>${sc.total}</b> · <span title="QSOs in the last 10 minutes x 6, and in the last 60 minutes">Rate <b>${stats.rate.perHourFrom10}</b>/h (${stats.rate.last60} last hr)</span>`;
 }
 
 function renderParked() {
@@ -171,21 +171,34 @@ function renderSetup() {
 
 function renderMap() {
   if (!S.map) return;
-  for (const layer of S.mapLayers) layer.setStyle((f) => shapeStyle(f.properties.name));
+  for (const layer of S.mapLayers) layer.setStyle(shapeStyle);
 }
 
 function cssVar(name) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
-function shapeStyle(name) {
-  const secs = S.static.shapeSections[name] || [];
+// Each map feature is one section, except Ontario, which holds four.
+function featureSections(f) {
+  return f.properties.sections || [f.properties.code];
+}
+
+function shapeStyle(f) {
+  const secs = featureSections(f);
   const worked = new Set(S.state.stats.sectionsWorked);
   const n = secs.filter((s) => worked.has(s)).length;
-  if (!secs.length) return { fillColor: cssVar('--map-off'), fillOpacity: 1, color: cssVar('--map-off-line'), weight: 0.5 };
   if (n === 0) return { fillColor: cssVar('--map-none'), fillOpacity: 1, color: cssVar('--map-none-line'), weight: 1 };
   if (n === secs.length) return { fillColor: cssVar('--map-all'), fillOpacity: 1, color: cssVar('--map-all-line'), weight: 1.5 };
   return { fillColor: cssVar('--map-part'), fillOpacity: 1, color: cssVar('--map-part-line'), weight: 1.5 };
+}
+
+function shapeTooltip(f) {
+  const worked = new Set(S.state.stats.sectionsWorked);
+  const counts = S.state.stats.sectionCounts;
+  return featureSections(f).map((s) => {
+    const name = allSections().find((x) => x.code === s)?.name || s;
+    return `${worked.has(s) ? '✓' : '·'} <b>${s}</b> ${esc(name)}${counts[s] ? ` (${counts[s]})` : ''}`;
+  }).join('<br>');
 }
 
 function applyTheme(theme) {
@@ -197,25 +210,15 @@ function applyTheme(theme) {
   }
 }
 
-function shapeTooltip(name) {
-  const secs = S.static.shapeSections[name] || [];
-  const worked = new Set(S.state.stats.sectionsWorked);
-  if (!secs.length) return esc(name);
-  return `<b>${esc(name)}</b><br>${secs.map((s) => `${worked.has(s) ? '✓' : '·'} ${s}`).join('<br>')}`;
-}
-
 async function initMap() {
   if (S.map) { S.map.invalidateSize(); return; }
   const geo = await call(api.getGeo());
-  S.map = L.map('map', { attributionControl: false, zoomSnap: 0.25, worldCopyJump: false });
-  const us = window.topojson.feature(geo.us, geo.us.objects.states);
-  for (const fc of [us, geo.canada]) {
-    const layer = L.geoJSON(fc, {
-      style: (f) => shapeStyle(f.properties.name),
-      onEachFeature: (f, l) => l.bindTooltip(() => shapeTooltip(f.properties.name), { sticky: true }),
-    }).addTo(S.map);
-    S.mapLayers.push(layer);
-  }
+  S.map = L.map('map', { attributionControl: false, zoomSnap: 0.25 });
+  const layer = L.geoJSON(geo, {
+    style: shapeStyle,
+    onEachFeature: (f, l) => l.bindTooltip(() => shapeTooltip(f), { sticky: true }),
+  }).addTo(S.map);
+  S.mapLayers.push(layer);
   S.map.fitBounds([[24, -126], [58, -58]]);
 }
 
@@ -316,9 +319,14 @@ function renderNetwork() {
   const badge = $('netBadge');
   badge.textContent = !n.keySet ? 'LAN: no event key' : `LAN ${online}/${n.peers.length} · ${dash}`;
   badge.className = 'netbadge ' + (!n.keySet ? 'bad' : n.warnings.length || up.state === 'error' || n.peers.some((p) => !p.online) ? 'warn' : 'ok');
-  badge.title = n.warnings.join('\n');
+  badge.title = n.warnings.map((w) => w.text).join('\n');
+  const bandWarn = n.warnings.find((w) => w.kind === 'band');
+  $('bandWarn').textContent = bandWarn ? `⚠ ${bandWarn.text}` : '';
+  $('bandWarn').classList.toggle('hidden', !bandWarn);
+  F.band.classList.toggle('field-error', Boolean(bandWarn));
+  F.mode.classList.toggle('field-error', Boolean(bandWarn));
 
-  $('netWarnings').innerHTML = (!n.keySet ? ['Set the event key in Setup so this station can sync.'] : []).concat(n.warnings)
+  $('netWarnings').innerHTML = (!n.keySet ? ['Set the event key in Setup so this station can sync.'] : []).concat(n.warnings.map((w) => w.text))
     .map((w) => `<div class="warnbox">${esc(w)}</div>`).join('');
   $('peerTable').innerHTML = n.peers.length
     ? `<table class="peers"><thead><tr><th>Station</th><th>Operator</th><th>Band / mode</th><th>Last heard</th><th>Address</th></tr></thead><tbody>${n.peers.map((p) => `
@@ -343,6 +351,122 @@ function renderNetwork() {
   $('dSecret').placeholder = n.dashboardSecretSet ? '(set, hidden)' : '';
 }
 
+function renderRate() {
+  const r = S.state.stats.rate;
+  const max = Math.max(1, ...r.buckets);
+  const me = S.state.station;
+  $('rateBig').innerHTML = `
+    <div class="ratebox"><div class="n">${r.perHourFrom10}</div><div class="l">per hour, from the last 10 min</div></div>
+    <div class="ratebox"><div class="n">${r.last10}</div><div class="l">QSOs, last 10 min</div></div>
+    <div class="ratebox"><div class="n">${r.last60}</div><div class="l">QSOs, last 60 min</div></div>`;
+  $('rateBars').innerHTML = r.buckets.map((n, i) => {
+    const minsAgo = (r.buckets.length - i) * r.bucketMinutes;
+    return `<div class="bar" title="${n} QSOs, ${minsAgo - r.bucketMinutes}-${minsAgo} min ago"><div class="fill" style="height:${Math.round((n / max) * 100)}%"></div><span>${n || ''}</span></div>`;
+  }).join('');
+  const table = (rows, mine) => {
+    const list = Object.entries(rows).sort((a, b) => b[1].last60 - a[1].last60 || b[1].qsos - a[1].qsos);
+    return list.length ? `<table class="matrix"><thead><tr><th></th><th>10 min</th><th>60 min</th><th>Per hour</th><th>Total</th></tr></thead><tbody>${list.map(([k, v]) =>
+      `<tr class="${k === mine ? 'mine' : ''}"><td>${esc(k)}</td><td>${v.last10}</td><td>${v.last60}</td><td>${v.last10 * 6}</td><td>${v.qsos}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No QSOs yet.</p>';
+  };
+  $('rateStations').innerHTML = table(r.byStation, me.name);
+  $('rateOperators').innerHTML = table(r.byOperator, me.operator);
+}
+
+// ---- radio, messages, Stream Deck --------------------------------------
+function rigGroup() { return modeGroup(S.state.station.mode); }
+
+function renderRig() {
+  const r = S.state.rig;
+  const el = $('rigStatus');
+  if (!r.enabled) { el.textContent = 'No radio'; el.className = 'rig-status off'; }
+  else if (r.connected) {
+    el.textContent = `IC-7300 ${r.freqKhz ? r.freqKhz.toFixed(1) + ' kHz' : ''} ${r.mode || ''}${r.sending ? ' · SENDING' : ''}`;
+    el.className = 'rig-status ' + (r.sending ? 'sending' : 'on');
+  } else { el.textContent = r.error ? `Radio: ${r.error}` : 'Radio not connected'; el.className = 'rig-status bad'; }
+  el.title = r.enabled ? `${r.port} at ${r.baud} baud, address ${r.address}h` : 'Set up a radio in Setup';
+  const g = rigGroup();
+  const ms = S.state.macros;
+  $('macroBar').innerHTML = ms.map((m, i) => {
+    const what = g === 'CW' ? m.cw : g === 'PH' ? (m.voice || `T${i + 1}`) : '';
+    return `<button data-macro="${i + 1}" title="${esc(what)}" ${!r.connected || g === 'DG' ? 'disabled' : ''}><kbd>F${i + 1}</kbd> ${esc(m.label)}</button>`;
+  }).join('');
+  const cw = g === 'CW';
+  $('wpmBox').classList.toggle('hidden', !cw);
+  $('cwFree').classList.toggle('hidden', !cw || !r.connected);
+  $('btnRigStop').classList.toggle('hidden', !r.connected);
+  $('wpmVal').textContent = r.wpm;
+  $('rigBar').classList.toggle('hidden', !r.enabled);
+}
+
+async function renderRigSetup() {
+  const r = S.state.rig;
+  const set = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v ?? ''; };
+  $('rEnabled').checked = r.enabled; $('rFollow').checked = r.follow;
+  set('rBaud', String(r.baud)); set('rAddress', r.address); set('rWpm', r.wpm);
+  if (!S.ports) { S.ports = []; refreshPorts(); }
+  const ports = S.ports.some((p) => p.path === r.port) || !r.port ? S.ports : [...S.ports, { path: r.port, label: `${r.port} (not found now)` }];
+  if (document.activeElement !== $('rPort')) {
+    $('rPort').innerHTML = '<option value="">Choose a port…</option>' + ports.map((p) => `<option value="${esc(p.path)}">${esc(p.label)}</option>`).join('');
+    $('rPort').value = r.port || '';
+  }
+  $('rigSetupState').textContent = !r.enabled ? 'Radio off.' : r.connected ? `Connected: ${r.freqKhz ? r.freqKhz.toFixed(1) + ' kHz ' : ''}${r.mode || ''}` : (r.error || 'Not connected yet');
+  if (!$('macroEdit').contains(document.activeElement)) {
+    $('macroEdit').innerHTML = S.state.macros.map((m, i) => `<tr>
+      <td><kbd>F${i + 1}</kbd></td>
+      <td><input data-m="${i}" data-k="label" value="${esc(m.label)}" maxlength="12"></td>
+      <td><input data-m="${i}" data-k="cw" value="${esc(m.cw)}" maxlength="120" spellcheck="false"></td>
+      <td><input data-m="${i}" data-k="voice" value="${esc(m.voice)}" maxlength="30"></td></tr>`).join('');
+  }
+  const c = S.state.control;
+  if (!c.port) $('deckLinks').innerHTML = '<p class="status bad">The Stream Deck link is not running.</p>';
+  else if (!c.token) $('deckLinks').innerHTML = '<p class="muted">Unlock setup to see the addresses (they carry this station\'s key).</p>';
+  else {
+    const base = `http://127.0.0.1:${c.port}/api`;
+    const rows = [
+      ...S.state.macros.map((m, i) => [`F${i + 1} ${m.label}`, `${base}/macro/${i + 1}?key=${c.token}`]),
+      ['Stop sending', `${base}/stop?key=${c.token}`],
+      ['Voice memory 1 (always, any mode)', `${base}/voice/1?key=${c.token}`],
+      ['Any CW text', `${base}/cw?text=CQ%20FD%20%7BMYCALL%7D&key=${c.token}`],
+    ];
+    $('deckLinks').innerHTML = '<table class="deck"><tbody>' + rows.map(([l, u]) => `<tr><td>${esc(l)}</td><td class="mono sel">${esc(u)}</td></tr>`).join('') + '</tbody></table>';
+  }
+}
+
+async function refreshPorts() {
+  try { S.ports = await call(api.rigPorts()); } catch { S.ports = []; }
+  if (S.state) renderRigSetup();
+}
+
+function onRigUpdate(r) {
+  if (!S.state) return;
+  const before = S.state.rig;
+  S.state.rig = r;
+  renderRig();
+  if (r.freqKhz !== before.freqKhz) fillFreqFromRig();
+}
+
+// With "follow the radio" on, the kHz field shows the radio's frequency.
+function fillFreqFromRig() {
+  const r = S.state.rig;
+  if (!r.connected || !r.freqKhz || !r.follow || S.editing || document.activeElement === F.freq) return;
+  F.freq.value = r.freqKhz.toFixed(1).replace(/\.0$/, '');
+}
+
+async function runMacro(n) {
+  try {
+    const res = await call(api.rigMacro(n, F.call.value.trim().toUpperCase()));
+    setStatus(res.kind === 'cw' ? `Sending: ${res.sent}` : `Playing voice memory ${res.sent}`, 'good');
+  } catch (err) { setStatus(err.message, 'bad'); }
+}
+
+async function stopSending() {
+  try { await call(api.rigStop()); setStatus('Stopped sending', 'warn'); } catch (err) { setStatus(err.message, 'bad'); }
+}
+
+async function bumpWpm(d) {
+  try { const w = await call(api.rigWpm(d)); $('wpmVal').textContent = w; S.state.rig.wpm = w; } catch (err) { setStatus(err.message, 'bad'); }
+}
+
 function renderAll(flash) {
   renderHeader();
   renderParked();
@@ -354,6 +478,10 @@ function renderAll(flash) {
   renderMap();
   renderBandPlan();
   renderNetwork();
+  renderRate();
+  renderRig();
+  fillFreqFromRig();
+  if (!$('tab-setup').classList.contains('hidden')) renderRigSetup();
 }
 
 async function refresh(flash) {
@@ -510,6 +638,11 @@ function wire() {
   document.addEventListener('keydown', (e) => {
     const inEntry = $('entry').contains(document.activeElement);
     if (e.key === 'F12') { e.preventDefault(); parkCurrent(); return; }
+    if (/^F[1-8]$/.test(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); runMacro(Number(e.key.slice(1))); return; }
+    if (e.key === 'PageUp' || e.key === 'PageDown') {
+      if (S.state.rig.enabled && rigGroup() === 'CW') { e.preventDefault(); bumpWpm(e.key === 'PageUp' ? 2 : -2); }
+      return;
+    }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') { e.preventDefault(); toggleOpMenu(); return; }
     if (!$('opMenu').classList.contains('hidden')) {
       if (e.key === 'Escape') { e.preventDefault(); toggleOpMenu(false); F.call.focus(); return; }
@@ -522,7 +655,12 @@ function wire() {
       return;
     }
     if (e.altKey && /^Digit[1-9]$/.test(e.code)) { e.preventDefault(); recallParked(Number(e.code.slice(5))); return; }
-    if (e.key === 'Escape') { e.preventDefault(); clearEntry(); setStatus(''); return; }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      // First Esc stops the radio sending; Esc again clears the entry.
+      if (S.state.rig.sending) { stopSending(); return; }
+      clearEntry(); setStatus(''); return;
+    }
     if (e.key === 'Enter' && inEntry && document.activeElement.tagName !== 'BUTTON') { e.preventDefault(); submit(); }
   });
 
@@ -561,6 +699,7 @@ function wire() {
     if (!b) return;
     document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('active', x === b));
     document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('hidden', t.id !== `tab-${b.dataset.tab}`));
+    if (b.dataset.tab === 'setup') renderRigSetup();
     if (b.dataset.tab === 'map') initMap().catch((err) => setStatus(`Map failed: ${err.message}`, 'bad'));
   });
   $('neededOnly').addEventListener('change', () => renderSections());
@@ -614,6 +753,38 @@ function wire() {
   $('dUrl').addEventListener('change', guarded(async () => { await call(api.setDashboard({ url: $('dUrl').value })); await refresh(); }));
   $('dSecret').addEventListener('change', guarded(async () => { await call(api.setDashboard({ secret: $('dSecret').value })); $('dSecret').value = ''; await refresh(); }));
   $('btnUploadNow').addEventListener('click', guarded(async () => { await call(api.uploadNow()); await refresh(); }));
+  api.onRig(onRigUpdate);
+  F.call.addEventListener('input', () => { api.setEntryCall(F.call.value.trim()); });
+  $('macroBar').addEventListener('click', (e) => { const b = e.target.closest('[data-macro]'); if (b) { runMacro(Number(b.dataset.macro)); F.call.focus(); } });
+  $('btnRigStop').addEventListener('click', () => { stopSending(); F.call.focus(); });
+  $('wpmUp').addEventListener('click', () => bumpWpm(2));
+  $('wpmDown').addEventListener('click', () => bumpWpm(-2));
+  $('cwFree').addEventListener('keydown', async (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault(); e.stopPropagation();
+      const text = $('cwFree').value.trim();
+      if (!text) return;
+      try { await call(api.rigCw(text)); setStatus(`Sending: ${text.toUpperCase()}`, 'good'); $('cwFree').value = ''; } catch (err) { setStatus(err.message, 'bad'); }
+    } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (S.state.rig.sending) stopSending(); else { $('cwFree').value = ''; F.call.focus(); } }
+  });
+  const rigSet = (patch) => guarded(async () => { await call(api.setRig(patch())); await refresh(); renderRigSetup(); })();
+  $('rEnabled').addEventListener('change', () => rigSet(() => ({ enabled: $('rEnabled').checked })));
+  $('rFollow').addEventListener('change', () => rigSet(() => ({ follow: $('rFollow').checked })));
+  $('rPort').addEventListener('change', () => rigSet(() => ({ port: $('rPort').value, enabled: true })));
+  $('rBaud').addEventListener('change', () => rigSet(() => ({ baud: Number($('rBaud').value) })));
+  $('rAddress').addEventListener('change', () => rigSet(() => ({ address: $('rAddress').value.trim().replace(/h$/i, '').toUpperCase() || '94' })));
+  $('rWpm').addEventListener('change', () => rigSet(() => ({ wpm: Math.max(6, Math.min(48, Number($('rWpm').value) || 22)) })));
+  $('btnRigPorts').addEventListener('click', () => refreshPorts());
+  $('btnSaveMacros').addEventListener('click', guarded(async () => {
+    const list = S.state.macros.map((m) => ({ ...m }));
+    $('macroEdit').querySelectorAll('input[data-m]').forEach((el) => { list[Number(el.dataset.m)][el.dataset.k] = el.dataset.k === 'cw' ? el.value.toUpperCase() : el.value; });
+    await call(api.setMacros(list)); document.activeElement.blur(); await refresh(); renderRigSetup();
+    setStatus('Messages saved for every station', 'good');
+  }));
+  $('btnResetMacros').addEventListener('click', guarded(async () => {
+    if (!window.confirm('Put all eight messages back to the defaults?')) return;
+    await call(api.setMacros(S.static.defaultMacros)); await refresh(); renderRigSetup();
+  }));
   let changedTimer;
   api.onChanged(() => { clearTimeout(changedTimer); changedTimer = setTimeout(() => refresh().catch(() => {}), 150); });
   $('bpBands').addEventListener('click', (e) => { const b = e.target.closest('[data-bp]'); if (b) { S.bpBand = b.dataset.bp; renderBandPlan(); } });

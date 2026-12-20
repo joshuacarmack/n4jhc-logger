@@ -41,10 +41,18 @@
       <button id="btnCancelEdit" class="hidden">Cancel edit</button>
     </div>
     <div class="entry-info">
+      <div id="bandWarn" class="warnbox hidden"></div>
       <div id="status" class="status"></div>
       <div id="freqStatus" class="status warn"></div>
       <div id="sectionHints" class="hints"></div>
       <div id="partials" class="hints"></div>
+    </div>
+    <div class="rigbar" id="rigBar">
+      <span id="rigStatus" class="rig-status"></span>
+      <div id="macroBar" class="macro-bar"></div>
+      <span class="wpm" id="wpmBox" title="Keyer speed (PgUp / PgDn)">WPM <button id="wpmDown">−</button><b id="wpmVal"></b><button id="wpmUp">+</button></span>
+      <input id="cwFree" class="cw-free" placeholder="Free CW, Enter sends" autocomplete="off" spellcheck="false">
+      <button id="btnRigStop" title="Stop sending (Esc)">Stop</button>
     </div>
     <div class="parked">
       <span class="parked-label">Parked</span>
@@ -69,6 +77,7 @@
         <button data-tab="sections" class="active">Sections</button>
         <button data-tab="map">Map</button>
         <button data-tab="bands">Bands</button>
+        <button data-tab="rate">Rate</button>
         <button data-tab="bandplan">Band plan</button>
         <button data-tab="score">Score &amp; bonus</button>
         <button data-tab="network">Network</button>
@@ -90,6 +99,16 @@
         <table class="matrix" id="matrix"></table>
         <h3>Operators</h3>
         <div id="operators" class="chips"></div>
+      </div>
+
+      <div class="tab hidden" id="tab-rate">
+        <div id="rateBig" class="ratebig"></div>
+        <h3>QSOs per 10 minutes, last 3 hours</h3>
+        <div id="rateBars" class="ratebars"></div>
+        <h3>By station</h3>
+        <div id="rateStations"></div>
+        <h3>By operator</h3>
+        <div id="rateOperators"></div>
       </div>
 
       <div class="tab hidden" id="tab-bandplan">
@@ -153,6 +172,24 @@
           <label class="span2">Worker URL<input id="dUrl" placeholder="https://w4trc-fieldday.example.workers.dev"></label>
           <label>Ingest secret<input id="dSecret" type="password" autocomplete="off"></label>
         </div>
+        <h3>Radio (this station)</h3>
+        <p class="muted">Icom IC-7300 over its USB cable. On the radio: Menu › Set › Connectors › CI-V: CI-V USB Port <b>Unlink from [REMOTE]</b>, CI-V USB Baud Rate <b>19200</b>, CI-V Address <b>94h</b>. For CW, turn BK-IN on (semi or full).</p>
+        <p><label class="inline"><input type="checkbox" id="rEnabled"> Use a radio at this station</label>
+          <label class="inline"><input type="checkbox" id="rFollow"> Band, mode and kHz follow the radio</label></p>
+        <div class="form-grid">
+          <label>Port<select id="rPort"></select></label>
+          <label>Baud<select id="rBaud"><option>4800</option><option>9600</option><option>19200</option><option>38400</option><option>57600</option><option>115200</option></select></label>
+          <label>CI-V address (hex)<input id="rAddress" placeholder="94"></label>
+          <label>Keyer WPM<input id="rWpm" type="number" min="6" max="48"></label>
+        </div>
+        <p><button id="btnRigPorts">Refresh ports</button> <span id="rigSetupState" class="muted"></span></p>
+        <h3>Messages F1–F8 (shared)</h3>
+        <p class="muted">In CW the logger keys the text through the radio's keyer. In phone it plays the radio's voice memory with the same number (record T1–T8 on the radio: MENU › VOICE, in SSB mode). Fill-ins: <span class="mono">{MYCALL} {MYCLASS} {MYSECT} {CALL} {OP}</span>.</p>
+        <table class="macro-edit"><thead><tr><th>Key</th><th>Label</th><th>CW text</th><th>Voice memory</th></tr></thead><tbody id="macroEdit"></tbody></table>
+        <p><button id="btnSaveMacros">Save messages</button> <button id="btnResetMacros">Reset to defaults</button></p>
+        <h3>Stream Deck</h3>
+        <p class="muted">Buttons on a Stream Deck (or anything that can open a web address) can send messages while the logger runs. In the Stream Deck app, use the <b>Website</b> action with <b>GET request in background</b> ticked, or a Web Requests plugin, and paste one of these addresses. They only work from this computer. A simpler option: a <b>Hotkey</b> action that presses F1–F8 while the logger is in front.</p>
+        <div id="deckLinks" class="deck-links"></div>
         <h3>Backups and export</h3>
         <p class="muted">Every 10 minutes this station writes an ADIF copy of the whole log to the backup folder.</p>
         <p>Folder: <span id="backupDir" class="mono"></span> <button id="btnBackupDir">Change…</button> <button id="btnBackupNow">Back up now</button></p>
@@ -164,7 +201,6 @@
   </main>
 
   <script src="../../node_modules/leaflet/dist/leaflet.js"></script>
-  <script src="../../node_modules/topojson-client/dist/topojson-client.min.js"></script>
   <script type="module" src="app.js"></script>
 </body>
 </html>

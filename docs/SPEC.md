@@ -16,10 +16,11 @@ A networked, offline-first logger for W4TRC's ARRL Field Day, running on 4 to 5 
 - Live upload to the existing Cloudflare dashboard when internet is up
 - ADIF and Cabrillo export
 - Windows and macOS installers
+- Added December 2026: true ARRL section borders on the map, rate meter, Icom IC-7300 over USB CI-V (frequency and mode follow, F1–F8 CW messages through the radio keyer, F1–F8 play voice memories T1–T8 in phone), Stream Deck buttons through a local HTTP link on 127.0.0.1:47820 with a per-station key
 
 **Later phases**
 
-- Phase 2: rig control (CAT), WSJT-X/FT8 contact feed
+- Phase 2: other radios (Yaesu, Kenwood, Elecraft CAT), WSJT-X/FT8 contact feed
 - Phase 3: general-purpose logging, web logger for club nets
 
 ## Field Day rules

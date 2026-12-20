@@ -1,0 +1,51 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { IcomRig } = require('../src/rig/icom');
+const { FakeIc7300 } = require('./fake-ic7300');
+
+async function connect(radioOpts) {
+  const radio = new FakeIc7300(radioOpts);
+  const rig = new IcomRig({ path: 'FAKE', pollMs: 50, openPort: async () => radio.port() });
+  await rig.open();
+  await new Promise((r) => setTimeout(r, 120));
+  return { radio, rig };
+}
+
+test('reads frequency and mode from the radio', async () => {
+  const { radio, rig } = await connect({ freqHz: 7030500, mode: 0x03 });
+  assert.equal(rig.state.freqHz, 7030500);
+  assert.equal(rig.state.mode, 'CW');
+  radio.freqHz = 14250000; radio.mode = 0x01;
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(rig.state.freqHz, 14250000);
+  assert.equal(rig.state.mode, 'USB');
+  await rig.close();
+});
+
+test('keys CW text in 30-character pieces, sets speed, and stops', async () => {
+  const { radio, rig } = await connect();
+  await rig.setWpm(25);
+  assert.deepEqual(radio.wpmLevel, [0x01, 0x15]);
+  assert.equal(await rig.sendCw('CQ FD W4TRC W4TRC FD CQ FD W4TRC W4TRC FD'), true);
+  assert.deepEqual(radio.sent, ['CQ FD W4TRC W4TRC FD CQ FD', 'W4TRC W4TRC FD']);
+  assert.ok(rig.state.sendingUntil > Date.now());
+  await rig.stopCw();
+  assert.equal(radio.sent.at(-1), '<STOP>');
+  assert.equal(rig.state.sendingUntil, 0);
+  await rig.close();
+});
+
+test('the radio refuses CW text when not in CW mode', async () => {
+  const { rig } = await connect({ mode: 0x01 });
+  assert.equal(await rig.sendCw('TEST'), false);
+  await rig.close();
+});
+
+test('plays voice memories T1-T8 and stops', async () => {
+  const { radio, rig } = await connect({ mode: 0x01 });
+  assert.equal(await rig.playVoice(1), true);
+  await rig.playVoice(0);
+  assert.deepEqual(radio.voice, [1, 0]);
+  await rig.close();
+});

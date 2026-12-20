@@ -15,6 +15,11 @@ const { normalizeCall, looksLikeCall } = require('../core/callsign');
 const crypto = require('node:crypto');
 const { SyncNode, keyId } = require('../net/sync-node');
 const { Uploader } = require('../net/uploader');
+const { IcomRig, listPorts } = require('../rig/icom');
+const { DEFAULT_MACROS, fillMacro } = require('../rig/macros');
+const { loggerMode } = require('../rig/civ');
+const { bandForFreq } = require('../core/bandplan');
+const { startControlServer } = require('./control-server');
 
 const BACKUP_EVERY_MS = 10 * 60 * 1000;
 const UNLOCK_MS = 15 * 60 * 1000;
@@ -28,6 +33,11 @@ let backupTimer;
 let unlockedUntil = 0;
 let sync;
 let uploader;
+let rig = null;
+let rigTimer = null;
+let rigState = { connected: false, freqHz: null, mode: null, error: null, sendingUntil: 0 };
+let entryCall = '';
+let controlServer = null;
 
 const DEFAULT_EVENT = { year: DEFAULT_YEAR, call: 'W4TRC', gotaCall: '', class: '1A', section: 'TN', power: 'low', club: '' };
 const DEFAULT_STATION = { name: '', role: 'main', operator: '', band: '20m', mode: 'SSB', theme: 'light' };
@@ -44,6 +54,21 @@ function event() {
 
 function network() {
   return { eventKey: '', manualPeers: [], ...store.getMeta('network', {}) };
+}
+
+function rigConfig() {
+  return { enabled: false, port: '', baud: 19200, address: '94', wpm: 25, follow: true, ...store.getMeta('rig', {}) };
+}
+
+function macros() {
+  const saved = shared('macros', null);
+  return DEFAULT_MACROS.map((d, i) => ({ ...d, ...(saved && saved[i] ? saved[i] : {}) }));
+}
+
+function controlToken() {
+  let t = store.getMeta('control_token', null);
+  if (!t) { t = crypto.randomBytes(6).toString('hex'); store.setMeta('control_token', t); }
+  return t;
 }
 
 function dashboard() {
@@ -103,6 +128,9 @@ function state() {
     parked: store.listParked(),
     operators: operators(),
     network: networkState(),
+    rig: rigView(),
+    macros: macros(),
+    control: { port: controlServer ? controlServer.port : null, token: authStatus().unlocked ? controlToken() : '' },
     auth: authStatus(),
     recent: store.recent(100),
     stats: buildStats(store.allQsos(), ev, claims()),
@@ -111,7 +139,7 @@ function state() {
 
 function staticData() {
   const rules = rulesFor(event().year);
-  return { bands: BANDS, modes: MODES, divisions: DIVISIONS, shapeSections: SHAPE_SECTIONS, power: rules.power, bonuses: rules.bonuses, bandPlan: BAND_PLAN, common: COMMON, licenseNames: LICENSE_NAMES };
+  return { bands: BANDS, modes: MODES, divisions: DIVISIONS, shapeSections: SHAPE_SECTIONS, power: rules.power, bonuses: rules.bonuses, bandPlan: BAND_PLAN, common: COMMON, licenseNames: LICENSE_NAMES, defaultMacros: DEFAULT_MACROS };
 }
 
 // Wrap a handler so validation errors reach the UI as data, not exceptions.
@@ -166,10 +194,10 @@ function networkState() {
   for (const p of peers) {
     if (!p.online) continue;
     if (p.clockSkewMs != null && Math.abs(p.clockSkewMs) > 60000) {
-      warnings.push(`${p.name || p.address}'s clock is ${Math.round(Math.abs(p.clockSkewMs) / 1000)} s ${p.clockSkewMs > 0 ? 'ahead of' : 'behind'} this station`);
+      warnings.push({ kind: 'clock', text: `${p.name || p.address}'s clock is ${Math.round(Math.abs(p.clockSkewMs) / 1000)} s ${p.clockSkewMs > 0 ? 'ahead of' : 'behind'} this station` });
     }
     if (p.band === me.band && modeGroup(p.mode) === modeGroup(me.mode) && p.role !== 'gota' && me.role !== 'gota') {
-      warnings.push(`${p.name || p.address} is also on ${me.band} ${modeGroup(me.mode)}: only one signal per band and mode`);
+      warnings.push({ kind: 'band', text: `${p.name || p.address} (${p.operator || 'no operator'}) is also on ${me.band} ${modeGroup(me.mode)}. Only one signal per band and mode is allowed.` });
     }
   }
   return {
@@ -184,6 +212,105 @@ function networkState() {
     dashboardSecretSet: Boolean(dash.secret),
     upload: uploader ? uploader.status : null,
   };
+}
+
+// ---- radio -----------------------------------------------------------------
+function rigView() {
+  const cfg = rigConfig();
+  return {
+    enabled: cfg.enabled, port: cfg.port, baud: cfg.baud, address: cfg.address, wpm: cfg.wpm, follow: cfg.follow,
+    connected: rigState.connected, freqKhz: rigState.freqHz ? rigState.freqHz / 1000 : null, mode: rigState.mode,
+    error: rigState.error, sending: rigState.sendingUntil > Date.now(),
+  };
+}
+
+function sendRigState() {
+  if (win && !win.isDestroyed()) win.webContents.send('rig:state', rigView());
+}
+
+function onRigState(st) {
+  const prev = rigState;
+  rigState = st;
+  const cfg = rigConfig();
+  if (cfg.follow && st.freqHz && (st.freqHz !== prev.freqHz || st.mode !== prev.mode)) {
+    // Follow the radio: band from its frequency, mode from its mode.
+    const me = station();
+    const band = bandForFreq(st.freqHz / 1000) || me.band;
+    const mode = loggerMode(st.mode, me.mode);
+    if (band !== me.band || mode !== me.mode) { store.setMeta('station', { ...me, band, mode }); notifyRenderer(); }
+  }
+  sendRigState();
+}
+
+let fakeRadio = null;
+async function connectRig() {
+  clearTimeout(rigTimer);
+  if (rig) { const old = rig; rig = null; await old.close().catch(() => {}); }
+  const cfg = rigConfig();
+  if (!cfg.enabled || !cfg.port) { rigState = { connected: false, freqHz: null, mode: null, error: null, sendingUntil: 0 }; sendRigState(); return; }
+  const opts = { path: cfg.port, baudRate: Number(cfg.baud) || 19200, address: parseInt(cfg.address, 16) || 0x94 };
+  if (cfg.port === 'FAKE' && process.env.N4JHC_FAKE_RIG) {
+    // Development and tests only: a pretend IC-7300 (test/ is not in installers).
+    const { FakeIc7300 } = require('../../test/fake-ic7300');
+    fakeRadio = fakeRadio || new FakeIc7300();
+    global.fakeRadio = fakeRadio;
+    opts.openPort = async () => fakeRadio.port();
+  }
+  const r = new IcomRig(opts);
+  r.on('state', (st) => { if (rig === r) onRigState(st); });
+  rig = r;
+  try {
+    await r.open();
+    await r.setWpm(cfg.wpm);
+  } catch {
+    onRigState(r.state);
+  }
+  // Keep trying while the radio is unplugged or off.
+  const watch = () => {
+    rigTimer = setTimeout(() => {
+      if (rig !== r) return;
+      if (!r.state.connected) connectRig(); else watch();
+    }, 5000);
+  };
+  watch();
+}
+
+function macroContext(call) {
+  const ev = event();
+  const st = station();
+  return { myCall: st.role === 'gota' && ev.gotaCall ? ev.gotaCall : ev.call, myClass: ev.class, mySection: ev.section, call: call ?? entryCall, operator: st.operator };
+}
+
+// F1-F8: CW text in CW, the radio's voice memory in phone.
+async function runMacro(n, call) {
+  const m = macros()[n - 1];
+  if (!m) throw new Error('No such message');
+  if (!rig || !rigState.connected) throw new Error('No radio connected');
+  const group = (MODES.find((x) => x.id === station().mode) || {}).group;
+  if (group === 'CW') {
+    const text = fillMacro(m.cw, macroContext(call));
+    const ok = await rig.sendCw(text);
+    if (!ok) throw new Error('The radio refused the CW: check it is in CW mode with break-in on');
+    return { sent: text, kind: 'cw' };
+  }
+  if (group === 'PH') {
+    const ok = await rig.playVoice(n);
+    if (!ok) throw new Error(`The radio refused voice memory T${n}`);
+    return { sent: `T${n}`, kind: 'voice' };
+  }
+  throw new Error('Messages work in CW and phone modes');
+}
+
+async function sendCwText(text) {
+  if (!rig || !rigState.connected) throw new Error('No radio connected');
+  const ok = await rig.sendCw(fillMacro(text, macroContext()));
+  if (!ok) throw new Error('The radio refused the CW: check it is in CW mode with break-in on');
+  return true;
+}
+
+async function stopRig() {
+  if (rig && rigState.connected) await rig.stopAll();
+  return true;
 }
 
 function registerIpc() {
@@ -219,6 +346,37 @@ function registerIpc() {
     changed();
     return networkState();
   });
+  handle('rig:ports', async () => { const ports = await listPorts(); if (process.env.N4JHC_FAKE_RIG) ports.push({ path: 'FAKE', label: 'FAKE · pretend IC-7300' }); return ports; });
+  handle('settings:rig', async (patch) => {
+    requireUnlocked();
+    const next = { ...rigConfig() };
+    for (const k of ['enabled', 'port', 'baud', 'address', 'wpm', 'follow']) if (patch[k] !== undefined) next[k] = patch[k];
+    store.setMeta('rig', next);
+    if (patch.wpm !== undefined && rig && rigState.connected && Object.keys(patch).length === 1) await rig.setWpm(next.wpm);
+    else await connectRig();
+    return rigView();
+  });
+  handle('rig:wpm', async (delta) => {
+    // Speed up/down is an operating control, so it is not locked.
+    const cfg = rigConfig();
+    cfg.wpm = Math.max(6, Math.min(48, Number(cfg.wpm) + Number(delta)));
+    store.setMeta('rig', cfg);
+    if (rig && rigState.connected) await rig.setWpm(cfg.wpm);
+    sendRigState();
+    return cfg.wpm;
+  });
+  handle('rig:macro', (n, call) => runMacro(Number(n), call));
+  handle('rig:cw', (text) => sendCwText(text));
+  handle('rig:stop', () => stopRig());
+  handle('entry:call', (call) => { entryCall = String(call || '').toUpperCase(); return true; });
+  handle('macros:set', (list) => {
+    requireUnlocked();
+    const clean = DEFAULT_MACROS.map((d, i) => ({ key: d.key, label: String(list[i]?.label ?? d.label).slice(0, 12), cw: String(list[i]?.cw ?? d.cw).slice(0, 120), voice: String(list[i]?.voice ?? d.voice).slice(0, 30) }));
+    store.setShared('macros', clean);
+    changed();
+    return clean;
+  });
+
   handle('upload:now', async () => { await uploader.tick(); return networkState(); });
   handle('call:check', (call, band, modeGroup) => store.checkCall(call, band, modeGroup, station().role));
   handle('section:suggest', (text) => suggestSections(text));
@@ -307,10 +465,7 @@ function registerIpc() {
   });
 
   // Map shapes ship inside the app, so the map works with no internet.
-  handle('geo:get', () => ({
-    us: JSON.parse(fs.readFileSync(path.join(ROOT, 'assets', 'geo', 'us-states-10m.json'), 'utf8')),
-    canada: JSON.parse(fs.readFileSync(path.join(ROOT, 'assets', 'geo', 'canada.geojson'), 'utf8')),
-  }));
+  handle('geo:get', () => JSON.parse(fs.readFileSync(path.join(ROOT, 'assets', 'geo', 'sections.geojson'), 'utf8')));
 }
 
 function createWindow() {
@@ -355,6 +510,19 @@ app.whenReady().then(() => {
   });
   uploader.start();
   createWindow();
+  connectRig();
+  setInterval(() => { if (rigState.sendingUntil && rigState.sendingUntil < Date.now()) { rigState = { ...rigState, sendingUntil: 0 }; sendRigState(); } }, 500);
+  startControlServer({
+    port: Number(process.env.N4JHC_CONTROL_PORT) || 47820,
+    token: () => controlToken(),
+    actions: {
+      macro: (n) => runMacro(n),
+      voice: async (n) => { if (!rig || !rigState.connected) throw new Error('No radio connected'); return rig.playVoice(n); },
+      cw: (text) => sendCwText(text),
+      stop: () => stopRig(),
+      state: () => ({ rig: rigView(), station: station(), call: entryCall }),
+    },
+  }).then((srv) => { controlServer = srv; }).catch((err) => console.error('control server:', err.message));
   backupTimer = setInterval(runBackup, BACKUP_EVERY_MS);
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
@@ -366,6 +534,8 @@ app.on('window-all-closed', () => {
 app.on('before-quit', () => {
   clearInterval(backupTimer);
   if (uploader) uploader.stop();
+  if (rig) rig.close().catch(() => {});
+  if (controlServer) controlServer.close();
   if (sync) sync.stop();
   if (store) { runBackup(); store.close(); store = null; }
 });

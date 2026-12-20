@@ -56,3 +56,18 @@ test('stats: matrix, sections and rates', () => {
   assert.equal(st.rate.last10, 1);
   assert.equal(st.rate.last60, 2);
 });
+
+test('rate meter: per station, per operator and 10-minute buckets', () => {
+  const now = 200 * 60 * 1000;
+  const log = [
+    q('K1A', '20m', 'PH', { station_name: 'S1', operator: 'N4JHC', ts_epoch: now - 2 * 60 * 1000 }),
+    q('K2B', '20m', 'PH', { station_name: 'S1', operator: 'W4XYZ', ts_epoch: now - 25 * 60 * 1000 }),
+    q('K3C', '40m', 'CW', { station_name: 'S2', operator: 'N4JHC', ts_epoch: now - 70 * 60 * 1000 }),
+  ];
+  const r = buildStats(log, { power: 'low' }, {}, now).rate;
+  assert.deepEqual(r.byStation.S1, { qsos: 2, last10: 1, last60: 2 });
+  assert.deepEqual(r.byOperator.N4JHC, { qsos: 2, last10: 1, last60: 1 });
+  assert.equal(r.buckets.at(-1), 1);
+  assert.equal(r.buckets.at(-3), 1);
+  assert.equal(r.buckets.at(-8), 1);
+});

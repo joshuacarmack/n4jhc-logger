@@ -1,0 +1,168 @@
+'use strict';
+
+// Talks to an Icom radio (IC-7300 and family) over its USB CI-V serial port:
+// reads frequency and mode, keys CW text from the radio's own keyer, sets the
+// keyer speed, and plays the radio's voice memories T1-T8.
+//
+// Radio setup (IC-7300): Menu > Set > Connectors > CI-V: CI-V USB Port
+// "Unlink from [REMOTE]", CI-V USB Baud Rate 19200 (or Auto), CI-V Address 94h.
+// For CW, set BK-IN to semi or full, or the radio won't transmit the text.
+
+const { EventEmitter } = require('node:events');
+const civ = require('./civ');
+
+const CONTROLLER = 0xe0;
+
+function openSerial({ path, baudRate }) {
+  // Loaded lazily: the native module is only needed when a radio is used.
+  const { SerialPort } = require('serialport');
+  return new Promise((resolve, reject) => {
+    const port = new SerialPort({ path, baudRate, autoOpen: false });
+    port.open((err) => (err ? reject(err) : resolve(port)));
+  });
+}
+
+async function listPorts() {
+  try {
+    const { SerialPort } = require('serialport');
+    return (await SerialPort.list()).map((p) => ({ path: p.path, label: [p.path, p.manufacturer, p.friendlyName].filter(Boolean).join(' · ') }));
+  } catch {
+    return [];
+  }
+}
+
+class IcomRig extends EventEmitter {
+  constructor({ path, baudRate = 19200, address = 0x94, pollMs = 700, openPort = openSerial, timeoutMs = 400 }) {
+    super();
+    this.path = path;
+    this.baudRate = baudRate;
+    this.address = address;
+    this.pollMs = pollMs;
+    this.openPort = openPort;
+    this.timeoutMs = timeoutMs;
+    this.parser = new civ.FrameParser();
+    this.queue = [];
+    this.waiting = null;
+    this.port = null;
+    this.state = { connected: false, freqHz: null, mode: null, error: null, sendingUntil: 0 };
+  }
+
+  async open() {
+    try {
+      this.port = await this.openPort({ path: this.path, baudRate: this.baudRate });
+    } catch (err) {
+      this._set({ connected: false, error: `Can't open ${this.path}: ${err.message}` });
+      throw err;
+    }
+    this.port.on('data', (d) => this._onData(d));
+    this.port.on('error', (err) => this._set({ error: err.message }));
+    this.port.on('close', () => this._set({ connected: false, error: this.closing ? null : 'Radio disconnected' }));
+    this._set({ connected: true, error: null });
+    this.pollTimer = setInterval(() => this.poll(), this.pollMs);
+    this.poll();
+  }
+
+  async close() {
+    this.closing = true;
+    clearInterval(this.pollTimer);
+    for (const q of this.queue) q.resolve(null);
+    this.queue = [];
+    if (this.port) await new Promise((r) => this.port.close(() => r()));
+    this.port = null;
+    this._set({ connected: false });
+  }
+
+  _set(patch) {
+    this.state = { ...this.state, ...patch };
+    this.emit('state', this.state);
+  }
+
+  // ---- command queue: one command at a time, each waits for its reply ----
+  _command(cmd, sub = null, data = []) {
+    return new Promise((resolve) => {
+      this.queue.push({ bytes: civ.frame(this.address, CONTROLLER, cmd, sub, data), cmd, resolve });
+      this._next();
+    });
+  }
+
+  _next() {
+    if (this.waiting || !this.queue.length || !this.port) return;
+    this.waiting = this.queue.shift();
+    this.waiting.timer = setTimeout(() => this._finish(null), this.timeoutMs);
+    this.port.write(this.waiting.bytes);
+  }
+
+  _finish(result) {
+    const w = this.waiting;
+    if (!w) return;
+    clearTimeout(w.timer);
+    this.waiting = null;
+    w.resolve(result);
+    this._next();
+  }
+
+  _onData(chunk) {
+    for (const f of this.parser.push(chunk)) {
+      if (f.from === CONTROLLER) continue; // our own command echoed back on the bus
+      if (f.from !== this.address) continue;
+      // Unsolicited updates when the radio's CI-V Transceive is on.
+      if (f.to === 0x00 && f.cmd === 0x00) { this._set({ freqHz: civ.decodeFreq(f.data) }); continue; }
+      if (f.to === 0x00 && f.cmd === 0x01) { this._set({ mode: civ.RIG_MODES[f.data[0]] || null }); continue; }
+      if (f.to !== CONTROLLER) continue;
+      if (f.cmd === civ.OK) this._finish({ ok: true });
+      else if (f.cmd === civ.NG) this._finish({ ok: false });
+      else if (this.waiting && f.cmd === this.waiting.cmd) this._finish({ ok: true, data: f.data });
+    }
+  }
+
+  // ---- what the logger uses ----
+  async poll() {
+    if (!this.port || this.queue.length > 2) return;
+    const fr = await this._command(civ.CMD.READ_FREQ);
+    if (fr && fr.data) this._set({ freqHz: civ.decodeFreq(fr.data), error: null });
+    const md = await this._command(civ.CMD.READ_MODE);
+    if (md && md.data) this._set({ mode: civ.RIG_MODES[md.data[0]] || null });
+    if (!fr && !md && this.state.connected) this._set({ error: 'Radio not answering. Check CI-V address and baud rate.' });
+  }
+
+  async setWpm(wpm) {
+    this.wpm = Number(wpm) || 25;
+    return this._command(civ.CMD.LEVEL, 0x0c, civ.wpmToLevel(this.wpm));
+  }
+
+  // Key CW text with the radio's keyer. Returns false if the radio refused
+  // (usually: not in CW mode, or break-in off).
+  async sendCw(text) {
+    const chunks = civ.cwChunks(text);
+    if (!chunks.length) return true;
+    let ok = true;
+    for (const c of chunks) {
+      const r = await this._command(civ.CMD.SEND_CW, null, [...Buffer.from(c, 'ascii')]);
+      if (!r || !r.ok) ok = false;
+    }
+    this._set({ sendingUntil: Date.now() + civ.cwDurationMs(chunks.join(' '), this.wpm || 25) });
+    return ok;
+  }
+
+  async stopCw() {
+    this._set({ sendingUntil: 0 });
+    // Drop anything still queued to send.
+    this.queue = this.queue.filter((q) => { if (q.cmd === civ.CMD.SEND_CW) { q.resolve(null); return false; } return true; });
+    return this._command(civ.CMD.SEND_CW, null, [0xff]);
+  }
+
+  // Play voice memory T1-T8 (0 stops).
+  async playVoice(n) {
+    const m = Math.max(0, Math.min(8, Number(n) || 0));
+    const r = await this._command(civ.CMD.VOICE, 0x00, [m]);
+    this._set({ sendingUntil: m ? Date.now() + 4000 : 0 });
+    return Boolean(r && r.ok);
+  }
+
+  async stopAll() {
+    await this.stopCw();
+    await this.playVoice(0);
+  }
+}
+
+module.exports = { IcomRig, listPorts, CONTROLLER };

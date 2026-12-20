@@ -14,11 +14,26 @@ function buildStats(qsos, settings = {}, claims = {}, now = Date.now()) {
   const operators = {};
   let last10 = 0;
   let last60 = 0;
+  // Rates per station and per operator, and 10-minute buckets for the last 3 hours.
+  const byStation = {};
+  const byOperator = {};
+  const buckets = Array(18).fill(0);
+  const bucketMs = 10 * 60 * 1000;
+  const rateRow = (map, k) => (map[k] = map[k] || { qsos: 0, last10: 0, last60: 0 });
   for (const q of valid) {
+    const age = now - q.ts_epoch;
+    const st = rateRow(byStation, q.station_name || '(unnamed)');
+    const op = rateRow(byOperator, q.operator || '(none)');
+    for (const r of [st, op]) {
+      r.qsos += 1;
+      if (age >= 0 && age <= bucketMs) r.last10 += 1;
+      if (age >= 0 && age <= 6 * bucketMs) r.last60 += 1;
+    }
+    const b = Math.floor(age / bucketMs);
+    if (age >= 0 && b < buckets.length) buckets[buckets.length - 1 - b] += 1;
     if (matrix[q.band]) matrix[q.band][q.mode_group] += 1;
     sections[q.section] = (sections[q.section] || 0) + 1;
     if (q.operator) operators[q.operator] = (operators[q.operator] || 0) + 1;
-    const age = now - q.ts_epoch;
     if (age >= 0 && age <= 10 * 60 * 1000) last10 += 1;
     if (age >= 0 && age <= 60 * 60 * 1000) last60 += 1;
   }
@@ -31,7 +46,7 @@ function buildStats(qsos, settings = {}, claims = {}, now = Date.now()) {
     sectionsWorked: Object.keys(sections).sort(),
     sectionCounts: sections,
     operators,
-    rate: { last10, last60, perHourFrom10: last10 * 6 },
+    rate: { last10, last60, perHourFrom10: last10 * 6, byStation, byOperator, buckets, bucketMinutes: 10 },
   };
 }
 

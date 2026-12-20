@@ -9,12 +9,14 @@ A networked, offline-first ham radio logger built for W4TRC's ARRL Field Day ope
 - Call parking: type part of a call, press `//`, work another station, then bring the parked call back.
 - Feeds the existing public dashboard ([w4trc/w4trc-n1mm-dashboard](https://github.com/w4trc/w4trc-n1mm-dashboard)) whenever internet is up.
 - ADIF and Cabrillo export.
+- Rate meter per station and operator.
+- Icom IC-7300 over USB: frequency and mode follow the radio, F1 to F8 send CW messages or play the radio's voice memories, and a Stream Deck can trigger them.
 
-Later phases add rig control, a WSJT-X/FT8 feed, general-purpose logging and a web logger for nets.
+Later phases add more radios, a WSJT-X/FT8 feed, general-purpose logging and a web logger for nets.
 
 ## Status
 
-Steps 1 to 3 are done: the logger works on one station, syncs across stations on the LAN, and uploads to the public dashboard. Step 4 (a Field Day rehearsal on real laptops and the installers) is next. See [docs/SPEC.md](docs/SPEC.md).
+Steps 1 to 3 are done: the logger works on one station, syncs across stations on the LAN, and uploads to the public dashboard. Since then: true ARRL section borders on the map, a rate meter, IC-7300 CW and voice messages, and Stream Deck buttons. Step 4 (a Field Day rehearsal on real laptops and the installers) is next. See [docs/SPEC.md](docs/SPEC.md).
 
 ## Multi-station setup
 
@@ -25,6 +27,19 @@ Steps 1 to 3 are done: the logger works on one station, syncs across stations on
 The first time the app starts on Windows, the firewall asks whether to allow it on the network: allow **Private networks**. Sync uses TCP port 47812 and UDP port 47811.
 
 Every station keeps the whole log, so any station can be unplugged: the others carry on, and it catches up when it comes back. Every station with internet uploads to the dashboard, and the Worker keeps one copy of each QSO.
+
+## Radio, CW and voice messages (Icom IC-7300)
+
+1. Plug the radio's USB cable in. On Windows, install Icom's USB driver (from icom.co.jp or icomamerica.com) so the radio shows up as a COM port.
+2. On the radio: Menu › Set › Connectors › CI-V: **CI-V USB Port: Unlink from [REMOTE]**, **CI-V USB Baud Rate: 19200**, **CI-V Address: 94h**. For CW, turn **BK-IN** on (semi or full), or the radio won't transmit the text.
+3. In the logger: Setup › Radio, tick **Use a radio**, pick the port. The radio bar under the entry line shows the frequency and mode; with **follow the radio** on, band, mode and kHz track the radio.
+4. F1 to F8 send the messages. In CW the radio's own keyer sends the text (CQ, exchange, TU, and so on; `{MYCALL}` `{MYCLASS}` `{MYSECT}` `{CALL}` `{OP}` fill in). In phone, F*n* plays the radio's voice memory T*n*: record them first on the radio's VOICE screen (MENU › VOICE, in SSB mode). Esc stops sending; PgUp and PgDn change the keyer speed. Messages are shared by every station and edited in Setup (password).
+
+Other Icom radios that use CI-V (IC-7610, IC-705, IC-9700) should work with their own CI-V address; only the IC-7300 has been designed for.
+
+### Stream Deck
+
+The logger listens on `http://127.0.0.1:47820` (this computer only). Setup › Stream Deck lists one address per button, each with this station's key, for example `http://127.0.0.1:47820/api/macro/1?key=…` for F1 (CQ). In the Stream Deck app, use a **Website** action with **GET request in background** ticked, or a Web Requests plugin, and paste the address. `/api/stop` stops sending, `/api/voice/1` to `/api/voice/8` play a voice memory in any mode. A simpler option is a **Hotkey** action that presses F1 to F8 while the logger window is in front.
 
 ## Running it
 
@@ -46,7 +61,9 @@ The log is a SQLite file in the app's data folder (`%APPDATA%\n4jhc-logger` on W
 | --- | --- |
 | Space | Next exchange field (Call, Class, Section) |
 | Enter | Log the QSO (or save an edit) |
-| Esc | Clear the entry line, or cancel an edit |
+| Esc | Stop the radio sending; otherwise clear the entry line, or cancel an edit |
+| F1 to F8 | Send CW message, or play voice memory T1 to T8 in phone |
+| PgUp / PgDn | Keyer speed up or down 2 WPM (CW) |
 | `//` or F12 | Park the call being typed |
 | Alt+1 to Alt+9 | Recall a parked call (what you were typing gets parked) |
 | Click a log row | Edit that QSO |
@@ -58,9 +75,10 @@ Setup can be locked with a simple settings password (Setup tab). Operator, band,
 ## Code layout
 
 - `src/core/` has the logic with no Electron in it, so it is unit tested: rules, bands and modes, sections, the SQLite log store with its change log, scoring, ADIF and Cabrillo.
+- `src/rig/` talks to the radio (Icom CI-V) and fills in the F1 to F8 messages. `test/fake-ic7300.js` is a pretend radio; run with `N4JHC_FAKE_RIG=1` and pick port FAKE to try it without one.
 - `src/main/` is the Electron main process and the preload bridge.
 - `src/renderer/` is the UI (plain HTML, CSS and JS, Leaflet for the map).
-- `assets/geo/` has the bundled US state and Canadian province shapes, so the map needs no internet. Sources: [us-atlas](https://github.com/topojson/us-atlas) (ISC) and [click_that_hood](https://github.com/codeforgermany/click_that_hood) (MIT).
+- `assets/geo/sections.geojson` has the ARRL section shapes, so the map needs no internet. `npm run build:map` rebuilds it from US counties ([us-atlas](https://github.com/topojson/us-atlas), ISC), the county lists in `src/core/section-counties.js` (from ARRL's section boundary pages) and Canadian provinces ([click_that_hood](https://github.com/codeforgermany/click_that_hood), MIT).
 
 ## Plan
 
