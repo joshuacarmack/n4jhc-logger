@@ -1,0 +1,24 @@
+name = "w4trc-fieldday"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# Lives on the Webmaster@w4trc.org Cloudflare account.
+account_id = "4b724b576c4285b15dfd8aa32fc83af7"
+
+[[rules]]
+type = "Text"
+globs = ["**/*.html"]
+fallthrough = false
+
+[vars]
+# Event shown by /api/stats when no ?event= is given and the logger has not
+# sent an `event` op. The logger's event op overrides this (stored in meta).
+CURRENT_EVENT = "FD2027"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "fieldday"
+database_id = "cc5d37b8-f4ad-40f6-8954-485b0a3116c3"
+migrations_dir = "migrations"
+
+# Secret: wrangler secret put INGEST_SECRET  (rotate it for 2027)
