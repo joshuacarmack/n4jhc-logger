@@ -99,12 +99,17 @@ No main station. Every station is an equal peer holding the whole log.
 
 ## Public dashboard
 
-Reuse the Cloudflare Worker + D1 from w4trc/w4trc-n1mm-dashboard unchanged.
+The Cloudflare Worker + D1 dashboard lives in this repo under `dashboard/` (moved from w4trc/w4trc-n1mm-dashboard in PR #1, not yet deployed). The full contract is in `dashboard/README.md`.
 
-- `POST /ingest` with `Authorization: Bearer <INGEST_SECRET>` and `{events: [...]}`; ops `upsert` (qso: id, call, band, mode, operator, section, ts, ts_epoch, points, is_original), `delete`, `radiostate`.
-- Every station with internet uploads; the Worker upserts by QSO ID so repeats are harmless.
-- Per-station queue of unconfirmed changes, batched with backoff.
-- Later Worker additions: GOTA and bonus totals, power multiplier in the score.
+- `POST /ingest`, `Authorization: Bearer <INGEST_SECRET>`, body `{events: [...]}`, at most 500 events. Every op is safe to repeat and to arrive out of order.
+- `event`: `{ id: "FD2027", call, class, section, power_mult, bonus }`, sent at startup and when settings change.
+- `upsert`: `qso: { id, rev, event, call, band, mode, operator, section, ts, ts_epoch, points, is_dupe, gota, station, class, freq }`, applied only when `rev` is higher than stored.
+- `delete`: `{ id, rev, event }`, a tombstone a stale upsert cannot undo.
+- `station`: heartbeat `{ id, operator, band, mode }`.
+- `rev` = the change version packed as an integer (ms x 1000 + counter): rises on every change, comparable across stations.
+- `ts` = UTC `YYYY-MM-DD HH:MM:SS`; `ts_epoch` = Unix seconds.
+- Every station with internet uploads; the Worker keeps one row per QSO ID. Per-station queue of unconfirmed changes, batched with backoff.
+- Dashboard score = sum(points) x power_mult + bonus, counting only QSOs not deleted and not dupes.
 
 ## Exports and offline data
 
@@ -114,9 +119,9 @@ Reuse the Cloudflare Worker + D1 from w4trc/w4trc-n1mm-dashboard unchanged.
 - Section list from the dashboard's `sections.json`
 - Map shapes shipped in the app, drawn without tiles. The current dashboard loads state/province outlines and tiles from the internet and colours whole states; the logger needs true section borders for multi-section states (CA, NY, FL, TX, PA, WA and others), built once from county outlines grouped by ARRL section county lists.
 
-## Open questions
+## Decisions
 
-- [ ] 2027 class and power level; GOTA and free VHF stations?
-- [ ] CW or digital in 2027, or phone only?
-- [ ] Keep the dashboard Worker in its repo, or move it here later?
-- [ ] Code-sign the Windows and macOS installers?
+- 2027 entry: 3A TN, probably a free VHF station, no GOTA station.
+- Modes: phone, CW and digital all run, so the WSJT-X feed matters.
+- Dashboard Worker: lives in this repo under `dashboard/`.
+- Installers: no code signing; Joshua installs on his own laptops ahead of time.
