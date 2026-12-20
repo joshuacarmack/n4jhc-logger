@@ -72,7 +72,14 @@ class LogStore {
   constructor(file, { now = () => Date.now() } = {}) {
     this.db = openDatabase(file);
     this.db.exec(SCHEMA);
+    // Added later: which event (FD2027, WFD2027) each QSO belongs to. '' = logged
+    // before events existed, counted as ARRL Field Day.
+    if (!this.db.prepare('PRAGMA table_info(qsos)').all().some((c) => c.name === 'event')) {
+      this.db.exec("ALTER TABLE qsos ADD COLUMN event TEXT NOT NULL DEFAULT ''");
+    }
+    this.db.exec('CREATE INDEX IF NOT EXISTS idx_qsos_event ON qsos(event)');
     this.now = now;
+    this.eventCtx = null; // { id, classLetters, classHelp, extraSections }; null = every QSO, A-F classes
     this.stationId = this.getMeta('station_id');
     if (!this.stationId) {
       this.stationId = crypto.randomUUID();
@@ -160,9 +167,11 @@ class LogStore {
   normalizeInput(input, station = {}) {
     const call = normalizeCall(input.call);
     if (!looksLikeCall(call)) throw new ValidationError('call', 'Callsign looks wrong');
-    const cls = parseClass(input.class);
-    if (!cls) throw new ValidationError('class', 'Class should be a number and a letter A to F, like 3A');
-    const section = resolveSection(input.section);
+    const ctx = this._ctx() || {};
+    const cls = parseClass(input.class, ctx.classLetters || 'ABCDEF');
+    if (!cls) throw new ValidationError('class', `Class should be ${ctx.classHelp || 'a number and a letter A to F, like 3A'}`);
+    const secText = String(input.section || '').trim().toUpperCase();
+    const section = (ctx.extraSections || []).includes(secText) ? secText : resolveSection(input.section);
     if (!section) throw new ValidationError('section', 'Unknown section');
     const band = getBand(input.band);
     if (!band) throw new ValidationError('band', 'Pick a Field Day band');
@@ -183,6 +192,7 @@ class LogStore {
       operator: normalizeCall(input.operator ?? station.operator ?? ''),
       station_id: input.station_id || this.stationId,
       station_name: String(input.station_name ?? station.name ?? ''),
+      event: input.event ?? ctx.id ?? '',
       role: ['main', 'gota', 'vhf'].includes(input.role ?? station.role) ? (input.role ?? station.role) : 'main',
     };
   }
@@ -259,16 +269,16 @@ class LogStore {
 
       const b = change.body;
       this.db.prepare(`INSERT INTO qsos (id, call, band, mode, mode_group, class, section, freq_khz, ts, ts_epoch,
-                         operator, station_id, station_name, role, deleted, version)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+                         operator, station_id, station_name, role, event, deleted, version)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
                        ON CONFLICT(id) DO UPDATE SET call = excluded.call, band = excluded.band, mode = excluded.mode,
                          mode_group = excluded.mode_group, class = excluded.class, section = excluded.section,
                          freq_khz = excluded.freq_khz, ts = excluded.ts, ts_epoch = excluded.ts_epoch,
                          operator = excluded.operator, station_id = excluded.station_id,
-                         station_name = excluded.station_name, role = excluded.role, deleted = 0,
+                         station_name = excluded.station_name, role = excluded.role, event = excluded.event, deleted = 0,
                          version = excluded.version`)
         .run(change.qso_id, b.call, b.band, b.mode, b.mode_group, b.class, b.section, b.freq_khz ?? null,
-          b.ts, b.ts_epoch, b.operator || '', b.station_id, b.station_name || '', b.role || 'main', change.version);
+          b.ts, b.ts_epoch, b.operator || '', b.station_id, b.station_name || '', b.role || 'main', b.event || '', change.version);
       return true;
     });
   }
@@ -304,9 +314,33 @@ class LogStore {
     return this._row(this.db.prepare('SELECT * FROM qsos WHERE id = ?').get(id));
   }
 
-  allQsos({ includeDeleted = false } = {}) {
-    const sql = includeDeleted ? 'SELECT * FROM qsos WHERE call <> \'\' ORDER BY ts_epoch, id' : 'SELECT * FROM qsos WHERE deleted = 0 ORDER BY ts_epoch, id';
-    return this.db.prepare(sql).all().map((r) => this._row(r));
+  // Only the current event's QSOs count anywhere (scoring, dupes, exports, upload).
+  // ctx: { id, classLetters, classHelp, extraSections }, or a function returning it.
+  setEventContext(ctx) {
+    this.eventCtx = ctx;
+  }
+
+  _ctx() {
+    return typeof this.eventCtx === 'function' ? this.eventCtx() : this.eventCtx;
+  }
+
+  _eventWhere() {
+    const ctx = this._ctx();
+    const id = ctx && ctx.id;
+    if (!id) return { sql: '', params: [] };
+    return { sql: " AND (event = ? OR (event = '' AND ? = 1))", params: [id, id.startsWith('FD') ? 1 : 0] };
+  }
+
+  allQsos({ includeDeleted = false, allEvents = false } = {}) {
+    const ev = allEvents ? { sql: '', params: [] } : this._eventWhere();
+    const where = includeDeleted ? "call <> ''" : 'deleted = 0';
+    return this.db.prepare(`SELECT * FROM qsos WHERE ${where}${ev.sql} ORDER BY ts_epoch, id`).all(...ev.params).map((r) => this._row(r));
+  }
+
+  // QSO counts per event, for Setup.
+  eventCounts() {
+    const rows = this.db.prepare("SELECT event, COUNT(*) AS n FROM qsos WHERE deleted = 0 AND call <> '' GROUP BY event").all();
+    return Object.fromEntries(rows.map((r) => [r.event || 'FD', Number(r.n)]));
   }
 
   // Most recent QSOs, newest first, each flagged if it is a dupe.
@@ -322,9 +356,10 @@ class LogStore {
     const call = normalizeCall(text);
     if (!call) return { call, dupe: false, worked: [], partials: [] };
     const gota = role === 'gota';
+    const ev = this._eventWhere();
     const worked = this.db.prepare(`SELECT DISTINCT band, mode_group FROM qsos
-                                    WHERE deleted = 0 AND call = ? AND (role = 'gota') = ?`)
-      .all(call, gota ? 1 : 0).map((r) => ({ band: r.band, mode_group: r.mode_group }));
+                                    WHERE deleted = 0 AND call = ? AND (role = 'gota') = ?${ev.sql}`)
+      .all(call, gota ? 1 : 0, ...ev.params).map((r) => ({ band: r.band, mode_group: r.mode_group }));
     const dupe = worked.some((w) => w.band === band && w.mode_group === modeGroup);
     let partials = [];
     if (call.length >= 2) {

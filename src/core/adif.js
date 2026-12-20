@@ -20,7 +20,7 @@ function hms(iso) {
 
 // ADIF 3 export. event: { call, gotaCall, class, section, year }.
 function toAdif(qsos, event = {}, { program = 'N4JHC Logger', version = '0.1.0' } = {}) {
-  const rules = rulesFor(event.year);
+  const rules = rulesFor(event);
   const now = new Date().toISOString();
   let out = `N4JHC Logger ADIF export\n${field('ADIF_VER', '3.1.4')}${field('PROGRAMID', program)}${field('PROGRAMVERSION', version)}${field('CREATED_TIMESTAMP', `${ymd(now)} ${hms(now)}`)}\n<EOH>\n`;
   for (const q of qsos) {
@@ -41,7 +41,7 @@ function toAdif(qsos, event = {}, { program = 'N4JHC Logger', version = '0.1.0' 
       field('OPERATOR', q.operator),
       field('CONTEST_ID', rules.adifContestId),
       field('CLASS', q.class),
-      field('ARRL_SECT', q.section === 'DX' ? '' : q.section),
+      field('ARRL_SECT', q.section === 'DX' || q.section === 'MX' ? '' : q.section),
       field('SRX_STRING', `${q.class} ${q.section}`),
       field('STX_STRING', [event.class, event.section].filter(Boolean).join(' ')),
       field('APP_N4JHC_ID', q.id),

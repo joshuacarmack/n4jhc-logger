@@ -4,6 +4,13 @@
 // (2026 rules, revised 2026-03-01, unchanged from 2025). A new year is a new entry here.
 const FIELD_DAY = {
   2026: {
+    contest: 'ARRL-FD',
+    name: 'ARRL Field Day',
+    scoring: 'power', // QSO points x power multiplier + bonus points
+    classLetters: 'ABCDEF',
+    classHelp: 'a number and a letter A to F, like 3A',
+    extraSections: [],
+    bannedModes: [],
     contestId: 'ARRL-FD',
     adifContestId: 'ARRL-FD',
     pointsByModeGroup: { PH: 1, CW: 2, DG: 2 },
@@ -40,20 +47,77 @@ const FIELD_DAY = {
 };
 FIELD_DAY[2027] = FIELD_DAY[2026]; // Assume no change until the 2027 rules are published.
 
-const DEFAULT_YEAR = 2026;
+// Winter Field Day (WFDA). Source: WFDA 2027 rules (version 3, October 2026) at
+// winterfieldday.org. Score = QSO points x (objective multipliers + 1).
+// derived objectives are worked out from the log; the rest are ticked by hand.
+const WINTER_FIELD_DAY = {
+  2027: {
+    contest: 'WFD',
+    name: 'Winter Field Day',
+    scoring: 'objectives',
+    classLetters: 'HIOM',
+    classHelp: 'a number and H, I, O or M, like 2O',
+    extraSections: ['MX'],
+    bannedModes: ['FT8', 'FT4'], // WFDA bans FT8/FT4 and other weak-signal modes
+    contestId: 'WFD',
+    adifContestId: 'WFD',
+    pointsByModeGroup: { PH: 1, CW: 2, DG: 2 },
+    power: [
+      { id: 'qrp', label: 'QRP: 10 W phone, 5 W CW/digital, whole event', multiplier: 1, cabrillo: 'QRP' },
+      { id: 'low', label: '100 W PEP or less', multiplier: 1, cabrillo: 'LOW' },
+    ],
+    gotaBonusPerQso: 0,
+    bonuses: [],
+    categories: { H: 'Home (inside a permanent residence)', I: 'Indoor (club shack, EOC, church)', O: 'Outdoor (tent, pavilion, canopy)', M: 'Mobile (RV, car, trailer, boat)' },
+    objectives: [
+      { id: 'six-bands', label: '3 QSOs on each of 6 or more bands', om: 6, derived: true },
+      { id: 'twelve-bands', label: '3 QSOs on each of 12 or more bands', om: 6, derived: true },
+      { id: 'multi-mode', label: 'Two or more mode groups (phone, CW, digital)', om: 2, derived: true },
+      { id: 'qrp', label: 'QRP the whole event (set Power to QRP)', om: 4, derived: true },
+      { id: 'sstv', label: 'Send and receive the WFD SSTV image in a logged QSO', om: 2 },
+      { id: 'alt-power-equipment', label: 'Station equipment on alternative power', om: 1 },
+      { id: 'alt-power-100', label: '100% alternative power', om: 2 },
+      { id: 'away-from-home', label: 'Operate more than ½ mile from home', om: 3 },
+      { id: 'new-antennas', label: 'Two or more new antennas, a QSO on each', om: 1 },
+      { id: 'cross-band-repeater', label: 'Cross-band repeater, 3 contacts (no QSO credit)', om: 3 },
+      { id: 'winlink', label: 'Winlink email sent and received over RF', om: 1 },
+      { id: 'bulletin', label: 'Copy the WFD Bulletin (send the copy with the log)', om: 1 },
+      { id: 'six-hours', label: 'Operate six continuous hours', om: 2 },
+    ],
+  },
+};
 
-function rulesFor(year) {
-  return FIELD_DAY[year] || FIELD_DAY[DEFAULT_YEAR];
+const DEFAULT_YEAR = 2026;
+const CONTESTS = { 'ARRL-FD': FIELD_DAY, WFD: WINTER_FIELD_DAY };
+
+// The events Setup offers, newest first within each contest.
+const EVENT_CHOICES = [
+  { contest: 'WFD', year: 2027, label: 'Winter Field Day 2027 (23–24 Jan)' },
+  { contest: 'ARRL-FD', year: 2027, label: 'ARRL Field Day 2027' },
+  { contest: 'ARRL-FD', year: 2026, label: 'ARRL Field Day 2026' },
+];
+
+// rulesFor(event) or rulesFor(year) (ARRL Field Day).
+function rulesFor(arg) {
+  const ev = arg && typeof arg === 'object' ? arg : { year: arg };
+  const table = CONTESTS[ev.contest] || FIELD_DAY;
+  if (table[ev.year]) return table[ev.year];
+  if (table === FIELD_DAY) return FIELD_DAY[DEFAULT_YEAR];
+  const years = Object.keys(table).map(Number).sort((a, b) => b - a);
+  return table[years[0]];
 }
 
-// Field Day class: transmitter count (1-99) and a letter A-F, e.g. 3A. DX stations
-// send their class too, so the class is always required.
-const CLASS_RE = /^([1-9][0-9]?)([A-F])$/;
+// The id QSOs and the dashboard use for an event: FD2027, WFD2027.
+function eventIdFor(ev = {}) {
+  return `${ev.contest === 'WFD' ? 'WFD' : 'FD'}${ev.year || DEFAULT_YEAR}`;
+}
 
-function parseClass(text) {
-  const m = CLASS_RE.exec(String(text || '').trim().toUpperCase());
-  if (!m) return null;
+// Class sent in the exchange: transmitter count (1-99) and a letter. ARRL Field
+// Day uses A-F; Winter Field Day uses H, I, O or M. DX stations send one too.
+function parseClass(text, letters = 'ABCDEF') {
+  const m = /^([1-9][0-9]?)([A-Z])$/.exec(String(text || '').trim().toUpperCase());
+  if (!m || !letters.includes(m[2])) return null;
   return { transmitters: Number(m[1]), letter: m[2], text: m[1] + m[2] };
 }
 
-module.exports = { FIELD_DAY, DEFAULT_YEAR, rulesFor, parseClass };
+module.exports = { FIELD_DAY, WINTER_FIELD_DAY, DEFAULT_YEAR, EVENT_CHOICES, rulesFor, eventIdFor, parseClass };

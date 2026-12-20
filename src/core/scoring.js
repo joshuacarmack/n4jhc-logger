@@ -43,8 +43,59 @@ function bonusPoints(rules, claims = {}) {
 }
 
 // Full score. settings: { year, power }. claims: bonus id -> true or a count.
+// Winter Field Day: QSO points x (objective multipliers + 1). Some objectives
+// come straight from the log; the rest are claimed (ticked) by the club.
+function objectiveScore(rules, valid, settings, claims) {
+  const banned = new Set(rules.bannedModes || []);
+  const scoring = valid.filter((q) => !banned.has(q.mode));
+  const byModeGroup = { PH: 0, CW: 0, DG: 0 };
+  let qsoPoints = 0;
+  const perBand = {};
+  for (const q of scoring) {
+    byModeGroup[q.mode_group] = (byModeGroup[q.mode_group] || 0) + 1;
+    qsoPoints += rules.pointsByModeGroup[q.mode_group] || 0;
+    perBand[q.band] = (perBand[q.band] || 0) + 1;
+  }
+  const bands3 = Object.values(perBand).filter((n) => n >= 3).length;
+  const groups = Object.values(byModeGroup).filter((n) => n > 0).length;
+  const derived = {
+    'six-bands': bands3 >= 6,
+    'twelve-bands': bands3 >= 12,
+    'multi-mode': groups >= 2,
+    qrp: settings.power === 'qrp',
+  };
+  const lines = [];
+  let om = 0;
+  for (const o of rules.objectives) {
+    const done = o.derived ? Boolean(derived[o.id]) : Boolean(claims[o.id]);
+    if (done) { om += o.om; lines.push({ id: o.id, label: o.label, om: o.om, derived: Boolean(o.derived) }); }
+  }
+  return {
+    qsos: valid.length,
+    gotaQsos: 0,
+    bannedQsos: valid.length - scoring.length,
+    bandsWith3: bands3,
+    byModeGroup,
+    qsoPoints,
+    multiplier: om + 1,
+    powerLabel: `Objectives ${om} + 1`,
+    om,
+    objectiveLines: lines,
+    bonus: 0,
+    bonusLines: [],
+    gotaBonus: 0,
+    total: qsoPoints * (om + 1),
+  };
+}
+
 function computeScore(qsos, settings = {}, claims = {}) {
-  const rules = rulesFor(settings.year);
+  const rules = rulesFor(settings);
+  if (rules.scoring === 'objectives') {
+    const live = qsos.filter((q) => !q.deleted);
+    const dupes = findDupes(live);
+    const out = objectiveScore(rules, live.filter((q) => !dupes.has(q.id)), settings, claims);
+    return { ...out, contest: rules.contest, dupes: dupes.size, dupeIds: dupes };
+  }
   const live = qsos.filter((q) => !q.deleted);
   const dupes = findDupes(live);
   const valid = live.filter((q) => !dupes.has(q.id));
@@ -63,6 +114,7 @@ function computeScore(qsos, settings = {}, claims = {}) {
   const claimed = qsoPoints * power.multiplier + bonus.total + gotaBonus;
 
   return {
+    contest: rules.contest,
     qsos: main.length,
     gotaQsos: gota.length,
     dupes: dupes.size,

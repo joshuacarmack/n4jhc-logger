@@ -135,9 +135,9 @@
 
       <div class="tab hidden" id="tab-score">
         <div id="scoreDetail" class="score-detail"></div>
-        <p><button id="btnSummary" class="primary">Submission summary…</button> <span class="muted">One printable page with the score, QSOs by band and mode, and every bonus with its proof note, for the ARRL entry form.</span></p>
-        <h3>Bonus checklist</h3>
-        <p class="muted">Tick a bonus when it is done and write where the proof is (photo, radiogram, sign-in sheet). Shared by every station. Greyed bonuses don't apply to your class.</p>
+        <p><button id="btnSummary" class="primary">Submission summary…</button> <span class="muted">One printable page with the score, QSOs by band and mode, and every bonus or objective with its proof note, for the entry form.</span></p>
+        <h3 id="bonusHead">Bonus checklist</h3>
+        <p class="muted" id="bonusHelp">Tick a bonus when it is done and write where the proof is (photo, radiogram, sign-in sheet). Shared by every station. Greyed bonuses don't apply to your class.</p>
         <table id="bonusList" class="bonus-list"></table>
       </div>
 
@@ -160,10 +160,11 @@
         </div>
         <div id="setupBody">
         <h3>Event (shared by every station)</h3>
+        <p><label class="inline">Contest <select id="sEventType"></select></label> <span id="eventCounts" class="muted"></span></p>
         <div class="form-grid">
           <label>Club call<input id="sCall"></label>
-          <label>GOTA call<input id="sGota"></label>
-          <label>Class<input id="sClass" placeholder="4A"></label>
+          <label id="sGotaWrap">GOTA call<input id="sGota"></label>
+          <label><span id="sClassLabel">Class</span><input id="sClass" placeholder="4A"></label>
           <label>Section<input id="sSection" placeholder="TN"></label>
           <label>Power<select id="sPower"></select></label>
           <label>Club name<input id="sClub"></label>

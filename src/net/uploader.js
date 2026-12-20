@@ -7,7 +7,7 @@
 
 const { LogStore } = require('../core/log-store');
 const { findDupes } = require('../core/scoring');
-const { rulesFor } = require('../core/rules');
+const { rulesFor, eventIdFor } = require('../core/rules');
 
 const BATCH = 450; // the Worker takes at most 500 events per request
 const MIN_DELAY = 10 * 1000;
@@ -61,15 +61,21 @@ class Uploader {
     const cfg = this.getConfig();
     let st = this._state();
     // A new Worker URL or event starts the upload over from the beginning.
-    const target = `${cfg.url}|${cfg.event.year}`;
+    const target = `${cfg.url}|${eventIdFor(cfg.event)}`;
     if (st.target !== target) st = { vector: {}, sentDupe: {}, target };
 
-    const rules = rulesFor(cfg.event.year);
-    const eventId = `FD${cfg.event.year}`;
+    const rules = rulesFor(cfg.event);
+    const eventId = eventIdFor(cfg.event);
     const score = cfg.stats.score;
     const power = rules.power.find((p) => p.id === cfg.event.power) || rules.power.find((p) => p.id === 'low');
+    const wfd = rules.scoring === 'objectives';
+    // The dashboard scores sum(points) x power_mult + bonus. For Winter Field Day
+    // power_mult carries (objective multipliers + 1) and bonus is 0.
+    const evOut = { id: eventId, contest: rules.contest, contest_name: rules.name, call: cfg.event.call, gota_call: wfd ? '' : (cfg.event.gotaCall || ''), class: cfg.event.class, section: cfg.event.section, power_mult: wfd ? score.multiplier : power.multiplier, bonus: score.bonus + score.gotaBonus, gota_bonus: score.gotaBonus, bonus_lines: (score.bonusLines || []).map((l) => ({ label: l.label, points: l.points })), club: cfg.event.club || '' };
+    if (wfd) Object.assign(evOut, { om: score.om, objective_lines: (score.objectiveLines || []).map((l) => ({ label: l.label, om: l.om })) });
+    const banned = new Set(rules.bannedModes || []);
     const events = [
-      { op: 'event', event: { id: eventId, call: cfg.event.call, gota_call: cfg.event.gotaCall || '', class: cfg.event.class, section: cfg.event.section, power_mult: power.multiplier, bonus: score.bonus + score.gotaBonus, gota_bonus: score.gotaBonus, bonus_lines: (score.bonusLines || []).map((l) => ({ label: l.label, points: l.points })), club: cfg.event.club || '' } },
+      { op: 'event', event: evOut },
       { op: 'station', station: { id: this.store.stationId, event: eventId, name: cfg.station.name || '', operator: cfg.station.operator || '', band: cfg.station.band, mode: cfg.station.mode, role: cfg.station.role } },
     ];
 
@@ -103,14 +109,14 @@ class Uploader {
         continue;
       }
       const isDupe = dupes.has(q.id) ? 1 : 0;
-      const gota = q.role === 'gota' ? 1 : 0;
+      const gota = !wfd && q.role === 'gota' ? 1 : 0;
       events.push({
         op: 'upsert',
         qso: {
           id: q.id, rev: LogStore.revOf(q.version), event: eventId,
           call: q.call, band: q.band, mode: q.mode, operator: q.operator, section: q.section,
           ts: dashTs(q.ts), ts_epoch: Math.floor(q.ts_epoch / 1000),
-          points: isDupe || gota ? 0 : (rules.pointsByModeGroup[q.mode_group] || 0),
+          points: isDupe || gota || banned.has(q.mode) ? 0 : (rules.pointsByModeGroup[q.mode_group] || 0),
           is_dupe: isDupe, gota, station: q.station_name || '', class: q.class, freq: q.freq_khz || null,
         },
       });

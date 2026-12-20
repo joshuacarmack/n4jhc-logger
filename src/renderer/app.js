@@ -46,7 +46,8 @@ function sectionHints(text) {
   const byCode = secs.filter((s) => s.code.startsWith(t));
   const byName = secs.filter((s) => !s.code.startsWith(t) && s.name.toUpperCase().includes(t));
   const out = [...byCode, ...byName];
-  if ('DX'.startsWith(t)) out.push({ code: 'DX', name: 'Outside US/Canada' });
+  if ('DX'.startsWith(t)) out.push({ code: 'DX', name: S.static.contest === 'WFD' ? 'Outside US/Canada/Mexico' : 'Outside US/Canada' });
+  if (S.static.contest === 'WFD' && 'MX'.startsWith(t)) out.push({ code: 'MX', name: 'Mexico' });
   return out.slice(0, 8);
 }
 
@@ -64,9 +65,11 @@ function utc(iso) {
 // ---- rendering ----------------------------------------------------------
 function renderHeader() {
   const { event, station, stats } = S.state;
-  $('eventSummary').textContent = `${event.call || '—'} ${event.class} ${event.section}` + (event.gotaCall ? ` · GOTA ${event.gotaCall}` : '');
+  const wfd = S.static.scoring === 'objectives';
+  $('eventSummary').textContent = `${event.call || '—'} ${event.class} ${event.section}` + (!wfd && event.gotaCall ? ` · GOTA ${event.gotaCall}` : '');
+  $('eventSummary').title = `${S.static.contestName} ${event.year}`;
   const role = station.role === 'gota' ? 'GOTA' : station.role === 'vhf' ? 'Free VHF' : 'Main';
-  $('stationSummary').textContent = `${station.name || 'Unnamed station'} · ${role}`;
+  $('stationSummary').textContent = `${wfd ? `WFD ${event.year} · ` : ''}${station.name || 'Unnamed station'} · ${wfd && station.role === 'gota' ? 'Main' : role}`;
   renderOperator();
   const sc = stats.score;
   $('scoreSummary').innerHTML = `QSOs <b>${sc.qsos}</b> · Score <b>${sc.total}</b> · <span title="QSOs in the last 10 minutes x 6, and in the last 60 minutes">Rate <b>${stats.rate.perHourFrom10}</b>/h (${stats.rate.last60} last hr)</span>`;
@@ -127,8 +130,21 @@ function renderMatrix() {
 
 function renderScore() {
   const sc = S.state.stats.score;
-  const pts = { PH: 1, CW: 2, DG: 2 };
-  $('scoreDetail').innerHTML = `<table>
+  const pts = S.static.pointsByModeGroup;
+  const wfd = S.static.scoring === 'objectives';
+  if (wfd) {
+    $('scoreDetail').innerHTML = `<table>
+    <tr><td>Phone QSOs</td><td>${sc.byModeGroup.PH}</td><td>× ${pts.PH}</td></tr>
+    <tr><td>CW QSOs</td><td>${sc.byModeGroup.CW}</td><td>× ${pts.CW}</td></tr>
+    <tr><td>Digital QSOs</td><td>${sc.byModeGroup.DG}</td><td>× ${pts.DG}</td></tr>
+    <tr><td>QSO points</td><td>${sc.qsoPoints}</td><td></td></tr>
+    <tr><td>Objectives</td><td>× ${sc.multiplier}</td><td class="muted">${sc.om} from objectives, + 1</td></tr>
+    <tr class="total"><td>Claimed score</td><td>${sc.total}</td><td></td></tr>
+    <tr><td class="muted">Bands with 3+ QSOs</td><td class="muted">${sc.bandsWith3}</td><td class="muted">6 and 12 earn objectives</td></tr>
+    <tr><td class="muted">Dupes (not scored)</td><td class="muted">${sc.dupes}</td><td></td></tr>
+    ${sc.bannedQsos ? `<tr><td class="muted">FT8/FT4 (not allowed)</td><td class="muted">${sc.bannedQsos}</td><td></td></tr>` : ''}
+  </table>`;
+  } else $('scoreDetail').innerHTML = `<table>
     <tr><td>Phone QSOs</td><td>${sc.byModeGroup.PH}</td><td>× ${pts.PH}</td></tr>
     <tr><td>CW QSOs</td><td>${sc.byModeGroup.CW}</td><td>× ${pts.CW}</td></tr>
     <tr><td>Digital QSOs</td><td>${sc.byModeGroup.DG}</td><td>× ${pts.DG}</td></tr>
@@ -139,6 +155,10 @@ function renderScore() {
     <tr class="total"><td>Claimed score</td><td>${sc.total}</td><td></td></tr>
     <tr><td class="muted">Dupes (not scored)</td><td class="muted">${sc.dupes}</td><td></td></tr>
   </table>`;
+  $('bonusHead').textContent = wfd ? 'Objectives' : 'Bonus checklist';
+  $('bonusHelp').textContent = wfd
+    ? 'Objectives multiply the QSO points. The first four are worked out from the log; tick the rest when done and write where the proof is. Shared by every station.'
+    : 'Tick a bonus when it is done and write where the proof is (photo, radiogram, sign-in sheet). Shared by every station. Greyed bonuses don\'t apply to your class.';
   for (const b of S.static.bonuses) {
     const el = document.querySelector(`[data-bonus="${b.id}"]`);
     if (!el || document.activeElement === el) continue;
@@ -155,12 +175,19 @@ function renderScore() {
     row.querySelector('.na-tag').textContent = b.applies ? (b.claimed ? `+${b.points}` : '') : `not for class ${S.state.event.class}`;
     const note = row.querySelector('[data-note]');
     if (document.activeElement !== note) note.value = b.note;
+    if (b.derived) {
+      row.querySelector('[data-bonus]').checked = b.claimed;
+      row.querySelector('.na-tag').textContent = b.claimed ? `done, from the log (×${b.om})` : 'from the log';
+    } else if (b.om) row.querySelector('.na-tag').textContent = b.claimed ? `×${b.om}` : '';
   }
 }
 
 function renderSetup() {
   const { event, station } = S.state;
   const set = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v ?? ''; };
+  if (document.activeElement !== $('sEventType')) $('sEventType').value = `${event.contest || 'ARRL-FD'}:${event.year}`;
+  const counts = S.state.eventCounts || {};
+  $('eventCounts').textContent = S.static.eventChoices.map((c) => { const id = (c.contest === 'WFD' ? 'WFD' : 'FD') + c.year; const n = (counts[id] || 0) + (id === 'FD2026' ? (counts.FD || 0) : 0); return n ? `${c.label.replace(/ \(.*\)/, '')}: ${n} QSOs` : ''; }).filter(Boolean).join(' · ');
   set('sCall', event.call); set('sGota', event.gotaCall); set('sClass', event.class);
   set('sSection', event.section); set('sPower', event.power); set('sClub', event.club);
   set('sStationName', station.name); set('sRole', station.role);
@@ -534,6 +561,12 @@ async function runFind() {
 
 async function refresh(flash) {
   S.state = await call(api.getState());
+  if (S.state.eventId !== S.static.eventId) {
+    // Another station (or this one) switched contest: reload its rules and lists.
+    S.static = await call(api.getStatic());
+    buildStaticUi();
+    S.logFind = ''; $('logFind').value = '';
+  }
   if (S.logFind) await runFind();
   applyTheme(S.state.station.theme);
   if (!S.editing) {
@@ -639,7 +672,8 @@ async function submit() {
     if (fresh.size) renderSections(fresh);
     if (!wasEdit) {
       const dupe = S.state.recent.find((r) => r.id === q.id)?.dupe;
-      setStatus(`Logged ${q.call} ${q.class} ${q.section} on ${q.band} ${q.mode_group}` + (dupe ? ' (dupe, 0 points)' : '') + (fresh.size ? ` · NEW SECTION ${[...fresh].join(' ')}` : ''), dupe ? 'warn' : 'good');
+      const banned = (S.static.bannedModes || []).includes(q.mode);
+      setStatus(`Logged ${q.call} ${q.class} ${q.section} on ${q.band} ${q.mode_group}` + (dupe ? ' (dupe, 0 points)' : '') + (banned ? ` (${q.mode} is not allowed in ${S.static.contestName}: 0 points)` : '') + (fresh.size ? ` · NEW SECTION ${[...fresh].join(' ')}` : ''), dupe || banned ? 'warn' : 'good');
     }
   } catch (err) {
     const el = { call: F.call, class: F.cls, section: F.section }[err.field];
@@ -758,6 +792,13 @@ function wire() {
     const v = upper ? $(id).value.trim().toUpperCase() : $(id).value.trim();
     await call(api.setEvent({ [key]: v })); await refresh();
   }));
+  $('sEventType').addEventListener('change', guarded(async () => {
+    const [contest, year] = $('sEventType').value.split(':');
+    const label = $('sEventType').selectedOptions[0].textContent;
+    if (!window.confirm(`Switch every station to ${label}? Each contest keeps its own log; switching back brings the other log back.`)) { await refresh(); return; }
+    await call(api.setEvent({ contest, year: Number(year) })); await refresh();
+    setStatus(`Now logging ${label}`, 'good');
+  }));
   ev('sCall', 'call'); ev('sGota', 'gotaCall'); ev('sClass', 'class'); ev('sSection', 'section');
   ev('sPower', 'power', false); ev('sClub', 'club', false);
   const st = (id, key, upper = true) => $(id).addEventListener('change', guarded(async () => {
@@ -875,13 +916,20 @@ function wire() {
 
 function buildStaticUi() {
   F.band.innerHTML = S.static.bands.map((b) => `<option value="${b.id}">${b.id}</option>`).join('');
-  F.mode.innerHTML = S.static.modes.map((m) => `<option value="${m.id}">${m.id}</option>`).join('');
-  $('sPower').innerHTML = S.static.power.map((p) => `<option value="${p.id}">${esc(p.label)} (×${p.multiplier})</option>`).join('');
+  $('sPower').innerHTML = S.static.power.map((p) => `<option value="${p.id}">${esc(p.label)}${S.static.scoring === 'objectives' ? '' : ` (×${p.multiplier})`}</option>`).join('');
   $('bonusList').innerHTML = S.static.bonuses.map((b) => `<tr data-row="${b.id}">
     <td><label for="b-${b.id}">${esc(b.label)}</label> <span class="na-tag"></span></td>
-    <td>${b.per ? `<input type="number" min="0" id="b-${b.id}" data-bonus="${b.id}">` : `<input type="checkbox" id="b-${b.id}" data-bonus="${b.id}">`}</td>
-    <td class="pts">${b.points}${b.per ? ' each' : ''}</td>
+    <td>${b.per ? `<input type="number" min="0" id="b-${b.id}" data-bonus="${b.id}">` : `<input type="checkbox" id="b-${b.id}" data-bonus="${b.id}" ${b.derived ? 'disabled' : ''}>`}</td>
+    <td class="pts">${b.om ? `×${b.om}` : `${b.points}${b.per ? ' each' : ''}`}</td>
     <td><input class="note" data-note="${b.id}" placeholder="Proof: where it is, who has it" maxlength="500"></td></tr>`).join('');
+  $('sEventType').innerHTML = S.static.eventChoices.map((c) => `<option value="${c.contest}:${c.year}">${esc(c.label)}</option>`).join('');
+  $('sClass').placeholder = S.static.contest === 'WFD' ? '2O' : '4A';
+  $('sClassLabel').textContent = S.static.contest === 'WFD' ? 'Class (number + H/I/O/M)' : 'Class';
+  $('sGotaWrap').classList.toggle('hidden', S.static.contest === 'WFD');
+  document.querySelector('#sRole option[value=gota]').hidden = S.static.contest === 'WFD';
+  F.mode.innerHTML = S.static.modes.map((m) => `<option value="${m.id}">${m.id}${(S.static.bannedModes || []).includes(m.id) ? ' (not allowed)' : ''}</option>`).join('');
+  if (S.staticWired) return;
+  S.staticWired = true;
   $('bonusList').addEventListener('change', async (e) => {
     const n = e.target.closest('[data-note]');
     if (n) { await call(api.setBonusNote(n.dataset.note, n.value)); await refresh(); return; }

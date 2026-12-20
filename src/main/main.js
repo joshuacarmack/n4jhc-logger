@@ -9,7 +9,7 @@ const { LogStore, ValidationError } = require('../core/log-store');
 const { buildStats } = require('../core/stats');
 const { toAdif } = require('../core/adif');
 const { toCabrillo } = require('../core/cabrillo');
-const { rulesFor, DEFAULT_YEAR } = require('../core/rules');
+const { rulesFor, DEFAULT_YEAR, EVENT_CHOICES, eventIdFor } = require('../core/rules');
 const { BANDS, MODES } = require('../core/bands');
 const { DIVISIONS, SHAPE_SECTIONS, suggestSections } = require('../core/sections');
 const { BAND_PLAN, COMMON, LICENSE_NAMES, checkFrequency } = require('../core/bandplan');
@@ -41,7 +41,7 @@ let rigState = { connected: false, freqHz: null, mode: null, error: null, sendin
 let entryCall = '';
 let controlServer = null;
 
-const DEFAULT_EVENT = { year: DEFAULT_YEAR, call: 'W4TRC', gotaCall: '', class: '1A', section: 'TN', power: 'low', club: '' };
+const DEFAULT_EVENT = { contest: 'ARRL-FD', year: DEFAULT_YEAR, call: 'W4TRC', gotaCall: '', class: '1A', section: 'TN', power: 'low', club: '' };
 const DEFAULT_STATION = { name: '', role: 'main', operator: '', band: '20m', mode: 'SSB', theme: 'light' };
 
 // Settings shared by every station live in the store's shared settings and
@@ -122,15 +122,26 @@ function backupDir() {
   return store.getMeta('backup_dir', path.join(app.getPath('documents'), 'N4JHC Logger Backups'));
 }
 
+// The store asks this whenever it needs to know which event is current, so a
+// change of event from any station applies straight away.
+function eventContext() {
+  const ev = event();
+  const rules = rulesFor(ev);
+  return { id: eventIdFor(ev), classLetters: rules.classLetters, classHelp: rules.classHelp, extraSections: rules.extraSections };
+}
+
 function state() {
   const ev = event();
+  const stats = buildStats(store.allQsos(), ev, claims());
   return {
     event: ev,
     station: station(),
     stationId: store.stationId,
     claims: claims(),
     bonusNotes: bonusNotes(),
-    bonusChecklist: bonusChecklist(ev, claims(), bonusNotes()),
+    bonusChecklist: bonusChecklist(ev, claims(), bonusNotes(), stats.score),
+    eventId: eventIdFor(ev),
+    eventCounts: store.eventCounts(),
     backupDir: backupDir(),
     lastBackup: store.getMeta('last_backup', null),
     parked: store.listParked(),
@@ -141,13 +152,18 @@ function state() {
     control: { port: controlServer ? controlServer.port : null, token: authStatus().unlocked ? controlToken() : '' },
     auth: authStatus(),
     recent: store.recent(100),
-    stats: buildStats(store.allQsos(), ev, claims()),
+    stats,
   };
 }
 
 function staticData() {
-  const rules = rulesFor(event().year);
-  return { bands: BANDS, modes: MODES, divisions: DIVISIONS, shapeSections: SHAPE_SECTIONS, power: rules.power, bonuses: rules.bonuses, bandPlan: BAND_PLAN, common: COMMON, licenseNames: LICENSE_NAMES, defaultMacros: DEFAULT_MACROS };
+  const ev = event();
+  const rules = rulesFor(ev);
+  // Winter Field Day objectives show in the same checklist as ARRL bonuses.
+  const bonuses = rules.scoring === 'objectives'
+    ? rules.objectives.map((o) => ({ id: o.id, label: o.label, points: o.om, om: o.om, derived: Boolean(o.derived), classes: rules.classLetters }))
+    : rules.bonuses;
+  return { eventId: eventIdFor(ev), contest: rules.contest, contestName: rules.name, scoring: rules.scoring, classHelp: rules.classHelp, categories: rules.categories || null, bannedModes: rules.bannedModes, pointsByModeGroup: rules.pointsByModeGroup, gotaBonusPerQso: rules.gotaBonusPerQso, eventChoices: EVENT_CHOICES, bands: BANDS, modes: MODES, divisions: DIVISIONS, shapeSections: SHAPE_SECTIONS, power: rules.power, bonuses, bandPlan: BAND_PLAN, common: COMMON, licenseNames: LICENSE_NAMES, defaultMacros: DEFAULT_MACROS };
 }
 
 // Wrap a handler so validation errors reach the UI as data, not exceptions.
@@ -398,7 +414,21 @@ function registerIpc() {
   handle('park:add', (call) => store.park(call));
   handle('park:take', (slot) => store.unpark(slot));
 
-  handle('settings:event', (patch) => { requireUnlocked(); store.setShared('event', { ...event(), ...patch }); changed(); return event(); });
+  handle('settings:event', (patch) => {
+    requireUnlocked();
+    const next = { ...event(), ...patch };
+    if (patch.contest !== undefined || patch.year !== undefined) {
+      next.year = Number(next.year) || DEFAULT_YEAR;
+      const rules = rulesFor(next);
+      // Keep the class letter and power valid for the new contest.
+      const m = /^(\d{1,2})[A-Z]$/.exec(String(next.class || '').toUpperCase());
+      if (m && !rules.classLetters.includes(next.class.slice(-1).toUpperCase())) next.class = m[1] + (rules.contest === 'WFD' ? 'O' : 'A');
+      if (!rules.power.some((p) => p.id === next.power)) next.power = 'low';
+    }
+    store.setShared('event', next);
+    changed();
+    return event();
+  });
   handle('settings:station', (patch) => {
     if (Object.keys(patch).some((k) => !OPEN_STATION_KEYS.has(k))) requireUnlocked();
     store.setMeta('station', { ...station(), ...patch });
@@ -552,6 +582,7 @@ function openNeededWindow() {
 app.whenReady().then(() => {
   const dbFile = process.env.N4JHC_DB || path.join(app.getPath('userData'), 'n4jhc-log.sqlite');
   store = new LogStore(dbFile);
+  store.setEventContext(eventContext);
   registerIpc();
   sync = new SyncNode({
     store,
