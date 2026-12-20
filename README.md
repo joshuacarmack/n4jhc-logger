@@ -43,6 +43,15 @@ The first time the app starts on Windows, the firewall asks whether to allow it 
 
 Every station keeps the whole log, so any station can be unplugged: the others carry on, and it catches up when it comes back. Every station with internet uploads to the dashboard, and the Worker keeps one copy of each QSO.
 
+### Network admin dashboard
+
+Every station also serves a read-only admin page on **TCP 47813**: every computer (host, OS, IPs, CPU, memory, battery or AC, app version, uptime, radio, backup), a who-can-reach-whom mesh with round-trip times, per-link counters (pulls, failures, bytes, changes, clock difference), how many changes each station is missing, sync traffic for the last hour, refused requests from stations with the wrong event key, admin logins, and a merged event log. The station you open it on asks the others for their status over the signed sync link, so one address shows the whole network.
+
+- On the wifi: open `http://<any station's IP>:47813/` in any browser (Mac, phone, laptop). The Network tab lists this station's addresses and has an **Open admin dashboard** button.
+- From away: install [Tailscale](https://tailscale.com/download) on one logging PC and on your Mac, sign both into your tailnet, then open `http://<that PC's 100.x Tailscale IP>:47813/`. The Network tab marks the Tailscale address. Traffic is encrypted by Tailscale; nothing is opened to the internet.
+- Log in with the settings password (or the event key if no settings password is set). Sessions last 12 hours; five wrong tries in a minute locks out that address for a minute.
+- It changes nothing. To turn it off on a station, untick it in Setup › Network. On Windows, the firewall prompt covers it when you allow Private networks; for Tailscale, allow it on that network too if Windows asks.
+
 ## Radio, CW and voice messages (Icom IC-7300)
 
 1. Plug the radio's USB cable in. On Windows, install Icom's USB driver (from icom.co.jp or icomamerica.com) so the radio shows up as a COM port.
@@ -91,6 +100,7 @@ Setup can be locked with a simple settings password (Setup tab). Operator, band,
 
 - `src/core/` has the logic with no Electron in it, so it is unit tested: rules, bands and modes, sections, the SQLite log store with its change log, scoring, ADIF and Cabrillo.
 - `src/rig/` talks to the radio (Icom CI-V) and fills in the F1 to F8 messages. `test/fake-ic7300.js` is a pretend radio; run with `N4JHC_FAKE_RIG=1` and pick port FAKE to try it without one.
+- `src/net/` is LAN sync, the dashboard uploader and the admin dashboard server; `src/admin/` is the admin page itself.
 - `src/main/` is the Electron main process and the preload bridge.
 - `src/renderer/` is the UI (plain HTML, CSS and JS, Leaflet for the map).
 - `assets/geo/sections.geojson` has the ARRL section shapes, so the map needs no internet. `npm run build:map` rebuilds it from US counties ([us-atlas](https://github.com/topojson/us-atlas), ISC), the county lists in `src/core/section-counties.js` (from ARRL's section boundary pages) and Canadian provinces ([click_that_hood](https://github.com/codeforgermany/click_that_hood), MIT).

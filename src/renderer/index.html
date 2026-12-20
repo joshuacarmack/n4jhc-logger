@@ -149,6 +149,10 @@
         <h3>Public dashboard</h3>
         <div id="uploadState"></div>
         <p><button id="btnUploadNow">Upload now</button></p>
+        <h3>Admin dashboard</h3>
+        <p class="muted">A read-only page with every station, connection and sync counter. Open it in any browser on the wifi, or from home over Tailscale. It asks for the settings password (or the event key if no password is set).</p>
+        <div id="adminState"></div>
+        <p><button id="btnOpenAdmin">Open admin dashboard</button></p>
       </div>
 
       <div class="tab hidden" id="tab-setup">
@@ -186,6 +190,7 @@
           <label>Event key<input id="nKey" type="password" autocomplete="off" placeholder="Same on every station"></label>
           <label class="span2">Manual peers (optional)<input id="nPeers" placeholder="192.168.1.21 192.168.1.22"></label>
         </div>
+        <p><label class="inline"><input type="checkbox" id="nAdmin"> Serve the admin dashboard from this station (TCP 47813, read-only, password protected)</label></p>
         <h3>Public dashboard (shared)</h3>
         <div class="form-grid">
           <label class="span2">Worker URL<input id="dUrl" placeholder="https://w4trc-fieldday.example.workers.dev"></label>
