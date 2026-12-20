@@ -494,7 +494,7 @@ async function renderRigSetup() {
   const r = S.state.rig;
   const set = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v ?? ''; };
   $('rEnabled').checked = r.enabled; $('rFollow').checked = r.follow;
-  set('rBaud', String(r.baud)); set('rAddress', r.address); set('rWpm', r.wpm);
+  set('rBaud', String(r.baud)); set('rAddress', r.address); set('rWpm', r.wpm); set('rBreakIn', r.breakIn || 'semi');
   if (!S.ports) { S.ports = []; refreshPorts(); }
   const ports = S.ports.some((p) => p.path === r.port) || !r.port ? S.ports : [...S.ports, { path: r.port, label: `${r.port} (not found now)` }];
   if (document.activeElement !== $('rPort')) {
@@ -964,6 +964,7 @@ function wire() {
   $('rBaud').addEventListener('change', () => rigSet(() => ({ baud: Number($('rBaud').value) })));
   $('rAddress').addEventListener('change', () => rigSet(() => ({ address: $('rAddress').value.trim().replace(/h$/i, '').toUpperCase() || '94' })));
   $('rWpm').addEventListener('change', () => rigSet(() => ({ wpm: Math.max(6, Math.min(48, Number($('rWpm').value) || 22)) })));
+  $('rBreakIn').addEventListener('change', () => rigSet(() => ({ breakIn: $('rBreakIn').value })));
   $('btnRigPorts').addEventListener('click', () => refreshPorts());
   $('btnSaveMacros').addEventListener('click', guarded(async () => {
     const list = S.state.macros.map((m) => ({ ...m }));

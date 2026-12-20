@@ -14,6 +14,7 @@ const CMD = {
   READ_MODE: 0x04,
   LEVEL: 0x14, // sub 0x0C = CW keying speed
   SEND_CW: 0x17,
+  FUNC: 0x16, // sub 0x47 = break-in: 00 off, 01 semi, 02 full
   VOICE: 0x28, // sub 0x00, data 0x00 stop, 0x01-0x08 = T1-T8
 };
 

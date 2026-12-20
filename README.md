@@ -55,7 +55,7 @@ Every station also serves a read-only admin page on **TCP 47813**: every compute
 ## Radio, CW and voice messages (Icom IC-7300)
 
 1. Plug the radio's USB cable in. On Windows, install Icom's USB driver (from icom.co.jp or icomamerica.com) so the radio shows up as a COM port.
-2. On the radio: Menu › Set › Connectors › CI-V: **CI-V USB Port: Unlink from [REMOTE]**, **CI-V USB Baud Rate: 19200**, **CI-V Address: 94h**. For CW, turn **BK-IN** on (semi or full), or the radio won't transmit the text.
+2. On the radio: Menu › Set › Connectors › CI-V: **CI-V USB Port: Unlink from [REMOTE]**, **CI-V USB Baud Rate: 19200**, **CI-V Address: 94h**. For CW the radio needs **BK-IN** (break-in) on or it only plays sidetone; the logger turns semi break-in on by itself before keying (Setup › Radio › Break-in to change that).
 3. In the logger: Setup › Radio, tick **Use a radio**, pick the port. Radio settings are per station and need no settings password. The radio bar under the entry line shows the frequency and mode; with **follow the radio** on, band, mode and kHz track the radio.
 4. The **Keyer** tab shows all eight messages as big buttons with exactly what each will send (CW text with the call filled in, or the voice memory number), plus Stop, keyer speed and a box for any CW text. F1 to F8 send the same messages from anywhere. In CW the radio's own keyer sends the text (CQ, exchange, TU, and so on; `{MYCALL}` `{MYCLASS}` `{MYSECT}` `{CALL}` `{OP}` fill in). In phone, F*n* plays the radio's voice memory T*n*: record them first on the radio's VOICE screen (MENU › VOICE, in SSB mode). Esc stops sending; PgUp and PgDn change the keyer speed. Messages are shared by every station and edited in Setup (password).
 

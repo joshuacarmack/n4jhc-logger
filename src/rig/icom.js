@@ -6,7 +6,8 @@
 //
 // Radio setup (IC-7300): Menu > Set > Connectors > CI-V: CI-V USB Port
 // "Unlink from [REMOTE]", CI-V USB Baud Rate 19200 (or Auto), CI-V Address 94h.
-// For CW, set BK-IN to semi or full, or the radio won't transmit the text.
+// For CW, BK-IN must be semi or full or the radio won't transmit the text;
+// ensureBreakIn() turns it on before keying.
 
 const { EventEmitter } = require('node:events');
 const civ = require('./civ');
@@ -32,8 +33,11 @@ async function listPorts() {
 }
 
 class IcomRig extends EventEmitter {
-  constructor({ path, baudRate = 19200, address = 0x94, pollMs = 700, openPort = openSerial, timeoutMs = 400 }) {
+  constructor({ path, baudRate = 19200, address = 0x94, pollMs = 700, openPort = openSerial, timeoutMs = 400, breakIn = 'semi' }) {
     super();
+    // With break-in off the IC-7300 only plays the CW as sidetone and doesn't
+    // transmit, so before keying the logger turns it on: 'semi', 'full' or 'leave'.
+    this.breakIn = breakIn;
     this.path = path;
     this.baudRate = baudRate;
     this.address = address;
@@ -132,9 +136,21 @@ class IcomRig extends EventEmitter {
 
   // Key CW text with the radio's keyer. Returns false if the radio refused
   // (usually: not in CW mode, or break-in off).
+  // Turn on break-in if the radio has it off. Read first so a radio already in
+  // semi or full is left as the operator set it.
+  async ensureBreakIn() {
+    if (this.breakIn !== 'semi' && this.breakIn !== 'full') return;
+    const r = await this._command(civ.CMD.FUNC, 0x47);
+    const cur = r && r.data && r.data.length >= 2 ? r.data[1] : null;
+    if (cur === 0x01 || cur === 0x02) return;
+    const set = await this._command(civ.CMD.FUNC, 0x47, [this.breakIn === 'full' ? 0x02 : 0x01]);
+    if (set && set.ok) this.emit('breakin', this.breakIn);
+  }
+
   async sendCw(text) {
     const chunks = civ.cwChunks(text);
     if (!chunks.length) return true;
+    await this.ensureBreakIn();
     let ok = true;
     for (const c of chunks) {
       const r = await this._command(civ.CMD.SEND_CW, null, [...Buffer.from(c, 'ascii')]);

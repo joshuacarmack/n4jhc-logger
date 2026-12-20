@@ -65,7 +65,7 @@ function network() {
 }
 
 function rigConfig() {
-  return { enabled: false, port: '', baud: 19200, address: '94', wpm: 25, follow: true, ...store.getMeta('rig', {}) };
+  return { enabled: false, port: '', baud: 19200, address: '94', wpm: 25, follow: true, breakIn: 'semi', ...store.getMeta('rig', {}) };
 }
 
 function macros() {
@@ -391,7 +391,7 @@ function networkState({ full = authStatus().unlocked } = {}) {
 function rigView() {
   const cfg = rigConfig();
   return {
-    enabled: cfg.enabled, port: cfg.port, baud: cfg.baud, address: cfg.address, wpm: cfg.wpm, follow: cfg.follow,
+    enabled: cfg.enabled, port: cfg.port, baud: cfg.baud, address: cfg.address, wpm: cfg.wpm, follow: cfg.follow, breakIn: cfg.breakIn,
     connected: rigState.connected, freqKhz: rigState.freqHz ? rigState.freqHz / 1000 : null, mode: rigState.mode,
     error: rigState.error, sending: rigState.sendingUntil > Date.now(),
     // What the radio is keying, with each character's end time so the UI can follow along.
@@ -429,7 +429,7 @@ async function connectRig() {
   if (rig) { const old = rig; rig = null; await old.close().catch(() => {}); }
   const cfg = rigConfig();
   if (!cfg.enabled || !cfg.port) { rigState = { connected: false, freqHz: null, mode: null, error: null, sendingUntil: 0 }; sendRigState(); return; }
-  const opts = { path: cfg.port, baudRate: Number(cfg.baud) || 19200, address: parseInt(cfg.address, 16) || 0x94 };
+  const opts = { path: cfg.port, baudRate: Number(cfg.baud) || 19200, address: parseInt(cfg.address, 16) || 0x94, breakIn: cfg.breakIn || 'semi' };
   if (cfg.port === 'FAKE' && process.env.N4JHC_FAKE_RIG) {
     // Development and tests only: a pretend IC-7300 (test/ is not in installers).
     const { FakeIc7300 } = require('../../test/fake-ic7300');
@@ -471,7 +471,7 @@ async function runMacro(n, call) {
   if (group === 'CW') {
     const text = fillMacro(m.cw, macroContext(call));
     const ok = await rig.sendCw(text);
-    if (!ok) throw new Error('The radio refused the CW: check it is in CW mode with break-in on');
+    if (!ok) throw new Error('The radio refused the CW: check it is in CW mode');
     return { sent: text, kind: 'cw' };
   }
   if (group === 'PH') {
@@ -485,7 +485,7 @@ async function runMacro(n, call) {
 async function sendCwText(text) {
   if (!rig || !rigState.connected) throw new Error('No radio connected');
   const ok = await rig.sendCw(fillMacro(text, macroContext()));
-  if (!ok) throw new Error('The radio refused the CW: check it is in CW mode with break-in on');
+  if (!ok) throw new Error('The radio refused the CW: check it is in CW mode');
   return true;
 }
 
@@ -533,9 +533,10 @@ function registerIpc() {
   // Each station's own radio: operators set it up without the settings password.
   handle('settings:rig', async (patch) => {
     const next = { ...rigConfig() };
-    for (const k of ['enabled', 'port', 'baud', 'address', 'wpm', 'follow']) if (patch[k] !== undefined) next[k] = patch[k];
+    for (const k of ['enabled', 'port', 'baud', 'address', 'wpm', 'follow', 'breakIn']) if (patch[k] !== undefined) next[k] = patch[k];
     store.setMeta('rig', next);
     if (patch.wpm !== undefined && rig && rigState.connected && Object.keys(patch).length === 1) await rig.setWpm(next.wpm);
+    else if (patch.breakIn !== undefined && rig && Object.keys(patch).length === 1) rig.breakIn = next.breakIn;
     else await connectRig();
     return rigView();
   });

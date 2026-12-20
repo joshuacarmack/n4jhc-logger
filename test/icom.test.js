@@ -49,3 +49,23 @@ test('plays voice memories T1-T8 and stops', async () => {
   assert.deepEqual(radio.voice, [1, 0]);
   await rig.close();
 });
+
+test('turns break-in on before keying CW, and leaves it alone when asked', async () => {
+  const { IcomRig } = require('../src/rig/icom');
+  const { FakeIc7300 } = require('./fake-ic7300');
+  for (const [setting, expect] of [['semi', 0x01], ['full', 0x02], ['leave', 0x00]]) {
+    const radio = new FakeIc7300();
+    const rig = new IcomRig({ path: 'FAKE', pollMs: 1000, openPort: async () => radio.port(), breakIn: setting });
+    await rig.open();
+    await rig.sendCw('TEST');
+    assert.equal(radio.breakIn, expect, setting);
+    await rig.close();
+  }
+  const radio = new FakeIc7300();
+  radio.breakIn = 0x02; // operator already set full break-in
+  const rig = new IcomRig({ path: 'FAKE', pollMs: 1000, openPort: async () => radio.port(), breakIn: 'semi' });
+  await rig.open();
+  await rig.sendCw('TEST');
+  assert.equal(radio.breakIn, 0x02);
+  await rig.close();
+});
