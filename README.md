@@ -28,7 +28,7 @@ In Winter Field Day the logger checks the class as a number plus H, I, O or M (l
 
 ## Installing
 
-Installers are built by GitHub Actions (Actions › Build installers › Run workflow, or push a `v*` tag). Download them from the run's Artifacts section.
+Download the installers from the repository's **Releases** page. To publish a new one: bump `version` in package.json, then Actions › Build installers › Run workflow with **Publish a GitHub Release** ticked (or push a `v<version>` tag). A plain run only builds test installers, kept for 30 days under the run's Artifacts.
 
 - **Windows:** `N4JHC-Logger-Setup-<version>.exe` installs for the current user; `N4JHC-Logger-Portable-<version>.exe` runs without installing. The app is not code signed, so SmartScreen warns the first time: click **More info › Run anyway**. When the firewall asks, allow **Private networks**. For the IC-7300, install Icom's USB driver.
 - **Mac:** `N4JHC-Logger-<version>-mac.dmg` (Intel and Apple Silicon). It is not notarized, so the first time right-click the app and choose **Open**, or use System Settings › Privacy & Security › **Open Anyway**. Allow incoming connections when asked. If the radio's port doesn't appear, install the Silicon Labs CP210x USB driver.
