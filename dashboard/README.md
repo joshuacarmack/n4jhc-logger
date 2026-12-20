@@ -56,6 +56,14 @@ npm test                  # in another; runs test/smoke.mjs against localhost:87
 (built by the logger's `scripts/build-section-map.js`) and Leaflet into `public/`, which the Worker
 serves as static assets. The page draws real section borders and makes no third-party requests.
 
+## Winter Field Day
+
+The logger uploads WFD as event `WFD<year>` with `contest: "WFD"`, `contest_name`, `om` and
+`objective_lines: [{label, om}]`; `power_mult` is om + 1 and `bonus` is 0, so the score formula is
+unchanged. When `contest` is WFD the page labels the multiplier "Objectives", lists the objectives
+instead of bonus lines, hides GOTA, and adds Mexico (MX) to the sections grid and map
+(`assets/geo/mexico.geojson`, from world-atlas / Natural Earth).
+
 ## Page
 
 Score card: QSO points × power multiplier, bonus lines (from the logger's `event.bonus_lines`),

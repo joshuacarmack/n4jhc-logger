@@ -68,4 +68,18 @@ assert.ok(geo.features.some((f) => f.properties.code === 'EB'), 'section shapes 
 assert.equal((await fetch(URL_ + '/vendor/leaflet/leaflet.js')).status, 200, 'leaflet served');
 assert.doesNotMatch(await (await fetch(URL_ + '/')).text(), /unpkg|cartocdn|raw\.githubusercontent/, 'no third-party assets');
 
+// Winter Field Day event: objectives multiplier, MX counts as a section
+const WEV = 'WFD' + EV;
+await ingest([{ op: 'event', event: { id: WEV, contest: 'WFD', contest_name: 'Winter Field Day', power_mult: 4, bonus: 0, om: 3,
+                                      objective_lines: [{ label: 'Outdoor', om: 1 }, { label: 'Non-home', om: 1 }, { label: 'Satellite QSO', om: 1 }] } },
+              { op: 'upsert', qso: { ...qso('w1', 1).qso, event: WEV, section: 'MX' } }]);
+const w = await (await fetch(`${URL_}/api/stats?event=${WEV}`)).json();
+assert.equal(w.contest, 'WFD');
+assert.equal(w.score, 2 * 4, 'WFD score = points x (om + 1)');
+assert.equal(w.objectiveLines.length, 3);
+assert.deepEqual(w.sectionsWorked, ['MX'], 'MX accepted');
+assert.equal((await fetch(URL_ + '/geo/mexico.geojson')).status, 200, 'Mexico shape served');
+// put the current event back so later runs start clean
+await ingest([{ op: 'event', event: { id: EV, call: 'W4TRC', power_mult: 2, bonus: 100 } }]);
+
 console.log('smoke ok', EV);

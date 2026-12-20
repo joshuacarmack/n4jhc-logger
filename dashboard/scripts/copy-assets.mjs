@@ -10,6 +10,8 @@ const out = join(root, 'public');
 const copy = (from, to) => { mkdirSync(dirname(to), { recursive: true }); cpSync(from, to, { recursive: true }); };
 
 copy(join(root, '..', 'assets', 'geo', 'sections.geojson'), join(out, 'geo', 'sections.geojson'));
+copy(join(root, '..', 'assets', 'geo', 'mexico.geojson'), join(out, 'geo', 'mexico.geojson'));
+copy(join(root, '..', 'assets', 'geo', 'LICENSE-world-atlas.txt'), join(out, 'geo', 'LICENSE-world-atlas.txt'));
 copy(join(root, '..', 'assets', 'geo', 'LICENSE-us-atlas.txt'), join(out, 'geo', 'LICENSE-us-atlas.txt'));
 copy(join(root, '..', 'assets', 'geo', 'LICENSE-click_that_hood.txt'), join(out, 'geo', 'LICENSE-click_that_hood.txt'));
 const leaflet = join(root, 'node_modules', 'leaflet', 'dist');
