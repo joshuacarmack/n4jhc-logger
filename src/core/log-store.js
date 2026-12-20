@@ -1,0 +1,342 @@
+'use strict';
+
+const crypto = require('node:crypto');
+const { openDatabase, transaction } = require('./sqlite');
+const { normalizeCall, looksLikeCall } = require('./callsign');
+const { getBand, getMode } = require('./bands');
+const { resolveSection } = require('./sections');
+const { parseClass } = require('./rules');
+const { findDupes } = require('./scoring');
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+
+-- Append-only change log. Every new QSO, edit and delete is one row. Peers
+-- sync by swapping the rows the other lacks (step 3), keyed by origin + seq.
+CREATE TABLE IF NOT EXISTS changes (
+  id          TEXT PRIMARY KEY,
+  origin      TEXT NOT NULL,
+  seq         INTEGER NOT NULL,
+  version     TEXT NOT NULL,
+  op          TEXT NOT NULL,
+  qso_id      TEXT NOT NULL,
+  body        TEXT NOT NULL,
+  received_at INTEGER NOT NULL,
+  UNIQUE (origin, seq)
+);
+
+-- Current state of each QSO, rebuilt from changes: the highest version wins.
+CREATE TABLE IF NOT EXISTS qsos (
+  id           TEXT PRIMARY KEY,
+  call         TEXT NOT NULL,
+  band         TEXT NOT NULL,
+  mode         TEXT NOT NULL,
+  mode_group   TEXT NOT NULL,
+  class        TEXT NOT NULL,
+  section      TEXT NOT NULL,
+  freq_khz     REAL,
+  ts           TEXT NOT NULL,
+  ts_epoch     INTEGER NOT NULL,
+  operator     TEXT NOT NULL DEFAULT '',
+  station_id   TEXT NOT NULL,
+  station_name TEXT NOT NULL DEFAULT '',
+  role         TEXT NOT NULL DEFAULT 'main',
+  deleted      INTEGER NOT NULL DEFAULT 0,
+  version      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_qsos_call ON qsos(call);
+CREATE INDEX IF NOT EXISTS idx_qsos_key ON qsos(call, band, mode_group);
+CREATE INDEX IF NOT EXISTS idx_qsos_ts ON qsos(ts_epoch);
+
+-- Parked calls are this station's alone and never sync.
+CREATE TABLE IF NOT EXISTS parked (
+  slot      INTEGER PRIMARY KEY,
+  call      TEXT NOT NULL,
+  parked_at INTEGER NOT NULL
+);
+`;
+
+const PARK_SLOTS = 9;
+const PARK_TTL_MS = 30 * 60 * 1000;
+
+class ValidationError extends Error {
+  constructor(field, message) {
+    super(message);
+    this.name = 'ValidationError';
+    this.field = field;
+  }
+}
+
+class LogStore {
+  // file: path to the SQLite file, or ':memory:'. now: clock, swappable in tests.
+  constructor(file, { now = () => Date.now() } = {}) {
+    this.db = openDatabase(file);
+    this.db.exec(SCHEMA);
+    this.now = now;
+    this.stationId = this.getMeta('station_id');
+    if (!this.stationId) {
+      this.stationId = crypto.randomUUID();
+      this.setMeta('station_id', this.stationId);
+    }
+    this._lastMs = 0;
+    this._counter = 0;
+  }
+
+  close() {
+    this.db.close();
+  }
+
+  // ---- meta -------------------------------------------------------------
+  getMeta(key, fallback = null) {
+    const row = this.db.prepare('SELECT v FROM meta WHERE k = ?').get(key);
+    if (!row) return fallback;
+    try { return JSON.parse(row.v); } catch { return fallback; }
+  }
+
+  setMeta(key, value) {
+    this.db.prepare('INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v')
+      .run(key, JSON.stringify(value));
+  }
+
+  // ---- versions ---------------------------------------------------------
+  // Hybrid clock: wall time in ms, a counter to break ties within one ms, and
+  // the station id so two stations never mint the same version. Strings sort
+  // in time order, so "highest version wins" is a plain string compare.
+  _nextVersion() {
+    const ms = Math.max(this.now(), this._lastMs);
+    if (ms === this._lastMs) this._counter += 1;
+    else { this._lastMs = ms; this._counter = 0; }
+    return `${String(ms).padStart(15, '0')}.${String(this._counter).padStart(4, '0')}.${this.stationId}`;
+  }
+
+  _observeVersion(version) {
+    const ms = Number(String(version).split('.')[0]);
+    if (Number.isFinite(ms) && ms > this._lastMs) { this._lastMs = ms; this._counter = 0; }
+  }
+
+  _nextSeq() {
+    const row = this.db.prepare('SELECT MAX(seq) AS s FROM changes WHERE origin = ?').get(this.stationId);
+    return (row && row.s != null ? Number(row.s) : 0) + 1;
+  }
+
+  // ---- validation -------------------------------------------------------
+  // Build a clean QSO from operator input. Throws ValidationError naming the field.
+  normalizeInput(input, station = {}) {
+    const call = normalizeCall(input.call);
+    if (!looksLikeCall(call)) throw new ValidationError('call', 'Callsign looks wrong');
+    const cls = parseClass(input.class);
+    if (!cls) throw new ValidationError('class', 'Class should be a number and a letter A to F, like 3A');
+    const section = resolveSection(input.section);
+    if (!section) throw new ValidationError('section', 'Unknown section');
+    const band = getBand(input.band);
+    if (!band) throw new ValidationError('band', 'Pick a Field Day band');
+    const mode = getMode(input.mode);
+    if (!mode) throw new ValidationError('mode', 'Pick a mode');
+    const tsEpoch = input.ts_epoch != null ? Number(input.ts_epoch) : this.now();
+    const freq = input.freq_khz != null && input.freq_khz !== '' ? Number(input.freq_khz) : null;
+    return {
+      call,
+      band: band.id,
+      mode: mode.id,
+      mode_group: mode.group,
+      class: cls.text,
+      section,
+      freq_khz: Number.isFinite(freq) ? freq : null,
+      ts: new Date(tsEpoch).toISOString(),
+      ts_epoch: tsEpoch,
+      operator: normalizeCall(input.operator ?? station.operator ?? ''),
+      station_id: input.station_id || this.stationId,
+      station_name: String(input.station_name ?? station.name ?? ''),
+      role: ['main', 'gota', 'vhf'].includes(input.role ?? station.role) ? (input.role ?? station.role) : 'main',
+    };
+  }
+
+  // ---- writes -----------------------------------------------------------
+  _record(op, qsoId, body) {
+    const change = {
+      id: crypto.randomUUID(),
+      origin: this.stationId,
+      seq: this._nextSeq(),
+      version: this._nextVersion(),
+      op,
+      qso_id: qsoId,
+      body,
+    };
+    this.applyChange(change);
+    return change;
+  }
+
+  logQso(input, station = {}) {
+    const q = this.normalizeInput(input, station);
+    const id = crypto.randomUUID();
+    this._record('upsert', id, { id, ...q });
+    return this.getQso(id);
+  }
+
+  updateQso(id, patch, station = {}) {
+    const cur = this.getQso(id);
+    if (!cur || cur.deleted) throw new ValidationError('id', 'That QSO no longer exists');
+    const merged = { ...cur, ...patch };
+    const q = this.normalizeInput({ ...merged, ts_epoch: merged.ts_epoch }, station);
+    // Keep who logged it originally.
+    q.station_id = cur.station_id;
+    q.station_name = cur.station_name;
+    if (patch.operator === undefined) q.operator = cur.operator;
+    if (patch.role === undefined) q.role = cur.role;
+    this._record('upsert', id, { id, ...q });
+    return this.getQso(id);
+  }
+
+  deleteQso(id) {
+    const cur = this.getQso(id);
+    if (!cur || cur.deleted) return false;
+    this._record('delete', id, { id });
+    return true;
+  }
+
+  // Apply one change, local or from a peer. Idempotent: a change seen before is
+  // ignored, and an older version never overwrites a newer one. Returns true if
+  // the change was new.
+  applyChange(change) {
+    return transaction(this.db, () => {
+      const seen = this.db.prepare('SELECT 1 AS x FROM changes WHERE id = ?').get(change.id);
+      if (seen) return false;
+      this.db.prepare(`INSERT INTO changes (id, origin, seq, version, op, qso_id, body, received_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(change.id, change.origin, change.seq, change.version, change.op, change.qso_id,
+          JSON.stringify(change.body), this.now());
+      this._observeVersion(change.version);
+
+      const cur = this.db.prepare('SELECT version FROM qsos WHERE id = ?').get(change.qso_id);
+      if (cur && cur.version >= change.version) return true; // newer state already here
+
+      if (change.op === 'delete') {
+        if (cur) this.db.prepare('UPDATE qsos SET deleted = 1, version = ? WHERE id = ?').run(change.version, change.qso_id);
+        else {
+          // Delete arrived before the QSO itself: keep a marker row so the
+          // older upsert, when it comes, does not resurrect it.
+          this.db.prepare(`INSERT INTO qsos (id, call, band, mode, mode_group, class, section, ts, ts_epoch, station_id, deleted, version)
+                           VALUES (?, '', '', '', '', '', '', '', 0, '', 1, ?)`).run(change.qso_id, change.version);
+        }
+        return true;
+      }
+
+      const b = change.body;
+      this.db.prepare(`INSERT INTO qsos (id, call, band, mode, mode_group, class, section, freq_khz, ts, ts_epoch,
+                         operator, station_id, station_name, role, deleted, version)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+                       ON CONFLICT(id) DO UPDATE SET call = excluded.call, band = excluded.band, mode = excluded.mode,
+                         mode_group = excluded.mode_group, class = excluded.class, section = excluded.section,
+                         freq_khz = excluded.freq_khz, ts = excluded.ts, ts_epoch = excluded.ts_epoch,
+                         operator = excluded.operator, station_id = excluded.station_id,
+                         station_name = excluded.station_name, role = excluded.role, deleted = 0,
+                         version = excluded.version`)
+        .run(change.qso_id, b.call, b.band, b.mode, b.mode_group, b.class, b.section, b.freq_khz ?? null,
+          b.ts, b.ts_epoch, b.operator || '', b.station_id, b.station_name || '', b.role || 'main', change.version);
+      return true;
+    });
+  }
+
+  // ---- sync support (used in step 3) -----------------------------------
+  // What this station holds: highest seq seen per origin.
+  syncVector() {
+    const rows = this.db.prepare('SELECT origin, MAX(seq) AS s FROM changes GROUP BY origin').all();
+    return Object.fromEntries(rows.map((r) => [r.origin, Number(r.s)]));
+  }
+
+  // Changes a peer lacks, given its vector.
+  changesSince(vector = {}, limit = 500) {
+    const out = [];
+    const origins = this.db.prepare('SELECT DISTINCT origin FROM changes').all().map((r) => r.origin);
+    for (const origin of origins) {
+      const after = vector[origin] || 0;
+      const rows = this.db.prepare('SELECT * FROM changes WHERE origin = ? AND seq > ? ORDER BY seq LIMIT ?')
+        .all(origin, after, limit - out.length);
+      for (const r of rows) out.push({ id: r.id, origin: r.origin, seq: Number(r.seq), version: r.version, op: r.op, qso_id: r.qso_id, body: JSON.parse(r.body) });
+      if (out.length >= limit) break;
+    }
+    return out;
+  }
+
+  // ---- reads ------------------------------------------------------------
+  _row(r) {
+    if (!r) return null;
+    return { ...r, deleted: Boolean(r.deleted), ts_epoch: Number(r.ts_epoch) };
+  }
+
+  getQso(id) {
+    return this._row(this.db.prepare('SELECT * FROM qsos WHERE id = ?').get(id));
+  }
+
+  allQsos({ includeDeleted = false } = {}) {
+    const sql = includeDeleted ? 'SELECT * FROM qsos WHERE call <> \'\' ORDER BY ts_epoch, id' : 'SELECT * FROM qsos WHERE deleted = 0 ORDER BY ts_epoch, id';
+    return this.db.prepare(sql).all().map((r) => this._row(r));
+  }
+
+  // Most recent QSOs, newest first, each flagged if it is a dupe.
+  recent(limit = 50) {
+    const all = this.allQsos();
+    const dupes = findDupes(all);
+    return all.slice(-limit).reverse().map((q) => ({ ...q, dupe: dupes.has(q.id) }));
+  }
+
+  // As the call is typed: is it a dupe here, where else it was worked, and
+  // known calls that contain what has been typed so far.
+  checkCall(text, band, modeGroup, role = 'main') {
+    const call = normalizeCall(text);
+    if (!call) return { call, dupe: false, worked: [], partials: [] };
+    const gota = role === 'gota';
+    const worked = this.db.prepare(`SELECT DISTINCT band, mode_group FROM qsos
+                                    WHERE deleted = 0 AND call = ? AND (role = 'gota') = ?`)
+      .all(call, gota ? 1 : 0).map((r) => ({ band: r.band, mode_group: r.mode_group }));
+    const dupe = worked.some((w) => w.band === band && w.mode_group === modeGroup);
+    let partials = [];
+    if (call.length >= 2) {
+      const like = '%' + call.replace(/[\\%_]/g, (c) => '\\' + c) + '%';
+      partials = this.db.prepare(`SELECT DISTINCT call FROM qsos WHERE deleted = 0 AND call LIKE ? ESCAPE '\\'
+                                  ORDER BY call LIMIT 12`).all(like).map((r) => r.call);
+    }
+    return { call, dupe, worked, partials };
+  }
+
+  // ---- call parking -----------------------------------------------------
+  listParked() {
+    const cutoff = this.now() - PARK_TTL_MS;
+    this.db.prepare('DELETE FROM parked WHERE parked_at < ?').run(cutoff);
+    return this.db.prepare('SELECT slot, call, parked_at FROM parked ORDER BY slot').all()
+      .map((r) => ({ slot: Number(r.slot), call: r.call, parked_at: Number(r.parked_at) }));
+  }
+
+  // Park a call in the first free slot; when all 9 are full the oldest is replaced.
+  // Parking a call that is already parked just refreshes it.
+  park(text) {
+    const call = normalizeCall(text);
+    if (!call) return null;
+    const parked = this.listParked();
+    const existing = parked.find((p) => p.call === call);
+    let slot;
+    if (existing) slot = existing.slot;
+    else {
+      const used = new Set(parked.map((p) => p.slot));
+      slot = [...Array(PARK_SLOTS).keys()].map((i) => i + 1).find((s) => !used.has(s));
+      if (!slot) slot = [...parked].sort((a, b) => a.parked_at - b.parked_at)[0].slot;
+    }
+    this.db.prepare('INSERT INTO parked (slot, call, parked_at) VALUES (?, ?, ?) ON CONFLICT(slot) DO UPDATE SET call = excluded.call, parked_at = excluded.parked_at')
+      .run(slot, call, this.now());
+    return slot;
+  }
+
+  unpark(slot) {
+    const row = this.db.prepare('SELECT call FROM parked WHERE slot = ?').get(Number(slot));
+    if (!row) return null;
+    this.db.prepare('DELETE FROM parked WHERE slot = ?').run(Number(slot));
+    return row.call;
+  }
+
+  // Logging a call clears it from the parked list.
+  clearParkedCall(call) {
+    this.db.prepare('DELETE FROM parked WHERE call = ?').run(normalizeCall(call));
+  }
+}
+
+module.exports = { LogStore, ValidationError, PARK_SLOTS, PARK_TTL_MS };

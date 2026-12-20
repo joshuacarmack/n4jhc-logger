@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'">
+  <title>N4JHC Logger</title>
+  <link rel="stylesheet" href="../../node_modules/leaflet/dist/leaflet.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">N4JHC Logger</div>
+    <div class="event" id="eventSummary"></div>
+    <div class="station" id="stationSummary"></div>
+    <div class="score" id="scoreSummary"></div>
+  </header>
+
+  <section class="entry" id="entry">
+    <div class="entry-row">
+      <label class="f-call">Call<input id="fCall" autocomplete="off" spellcheck="false"></label>
+      <label class="f-class">Class<input id="fClass" autocomplete="off" spellcheck="false"></label>
+      <label class="f-section">Section<input id="fSection" autocomplete="off" spellcheck="false"></label>
+      <label class="f-band">Band<select id="fBand"></select></label>
+      <label class="f-mode">Mode<select id="fMode"></select></label>
+      <label class="f-freq">kHz<input id="fFreq" autocomplete="off" inputmode="decimal"></label>
+      <button id="btnLog" class="primary">Log</button>
+      <button id="btnCancelEdit" class="hidden">Cancel edit</button>
+    </div>
+    <div class="entry-info">
+      <div id="status" class="status"></div>
+      <div id="sectionHints" class="hints"></div>
+      <div id="partials" class="hints"></div>
+    </div>
+    <div class="parked">
+      <span class="parked-label">Parked</span>
+      <div id="parkedList" class="parked-list"></div>
+      <span class="parked-help">Type <kbd>//</kbd> or press <kbd>F12</kbd> to park, <kbd>Alt</kbd>+<kbd>1</kbd>–<kbd>9</kbd> to recall</span>
+    </div>
+  </section>
+
+  <main class="layout">
+    <section class="panel log-panel">
+      <h2>Log <span id="logCount" class="muted"></span></h2>
+      <div class="table-wrap">
+        <table class="log">
+          <thead><tr><th>UTC</th><th>Call</th><th>Cl</th><th>Sec</th><th>Band</th><th>Mode</th><th>Op</th><th></th></tr></thead>
+          <tbody id="logBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel views">
+      <nav class="tabs" id="tabs">
+        <button data-tab="sections" class="active">Sections</button>
+        <button data-tab="map">Map</button>
+        <button data-tab="bands">Bands</button>
+        <button data-tab="score">Score &amp; bonus</button>
+        <button data-tab="setup">Setup</button>
+      </nav>
+
+      <div class="tab" id="tab-sections">
+        <label class="inline"><input type="checkbox" id="neededOnly"> Show needed only</label>
+        <span id="sectionsCount" class="muted"></span>
+        <div id="sectionsGrid" class="sections-grid"></div>
+      </div>
+
+      <div class="tab hidden" id="tab-map">
+        <div id="map"></div>
+        <div class="legend"><span class="sw sw-none"></span>Not worked <span class="sw sw-part"></span>Some sections <span class="sw sw-all"></span>All sections</div>
+      </div>
+
+      <div class="tab hidden" id="tab-bands">
+        <table class="matrix" id="matrix"></table>
+        <h3>Operators</h3>
+        <div id="operators" class="chips"></div>
+      </div>
+
+      <div class="tab hidden" id="tab-score">
+        <div id="scoreDetail" class="score-detail"></div>
+        <h3>Bonus points</h3>
+        <div id="bonusList" class="bonus-list"></div>
+      </div>
+
+      <div class="tab hidden" id="tab-setup">
+        <h3>Event (shared by every station)</h3>
+        <div class="form-grid">
+          <label>Club call<input id="sCall"></label>
+          <label>GOTA call<input id="sGota"></label>
+          <label>Class<input id="sClass" placeholder="4A"></label>
+          <label>Section<input id="sSection" placeholder="TN"></label>
+          <label>Power<select id="sPower"></select></label>
+          <label>Club name<input id="sClub"></label>
+        </div>
+        <h3>This station</h3>
+        <div class="form-grid">
+          <label>Station name<input id="sStationName" placeholder="20m phone"></label>
+          <label>Role<select id="sRole"><option value="main">Main</option><option value="gota">GOTA</option><option value="vhf">Free VHF</option></select></label>
+          <label>Operator<input id="sOperator" placeholder="Your call"></label>
+        </div>
+        <h3>Backups and export</h3>
+        <p class="muted">Every 10 minutes this station writes an ADIF copy of the whole log to the backup folder.</p>
+        <p>Folder: <span id="backupDir" class="mono"></span> <button id="btnBackupDir">Change…</button> <button id="btnBackupNow">Back up now</button></p>
+        <p id="lastBackup" class="muted"></p>
+        <p><button id="btnAdif">Export ADIF…</button> <button id="btnCabrillo">Export Cabrillo…</button></p>
+      </div>
+    </section>
+  </main>
+
+  <script src="../../node_modules/leaflet/dist/leaflet.js"></script>
+  <script src="../../node_modules/topojson-client/dist/topojson-client.min.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

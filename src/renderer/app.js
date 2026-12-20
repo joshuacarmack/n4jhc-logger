@@ -1,0 +1,449 @@
+// N4JHC Logger renderer. Talks to the main process only through window.logger.
+const L = window.L;
+const api = window.logger;
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+async function call(promise) {
+  const r = await promise;
+  if (!r.ok) {
+    const err = new Error(r.error || 'Error');
+    err.field = r.field;
+    throw err;
+  }
+  return r.value;
+}
+
+const S = {
+  static: null,
+  state: null,
+  editing: null, // QSO being edited, or null
+  worked: new Set(),
+  map: null,
+  mapLayers: [],
+  checkTimer: null,
+};
+
+const F = {
+  call: $('fCall'), cls: $('fClass'), section: $('fSection'),
+  band: $('fBand'), mode: $('fMode'), freq: $('fFreq'),
+};
+
+function modeGroup(modeId) {
+  const m = S.static.modes.find((x) => x.id === modeId);
+  return m ? m.group : 'PH';
+}
+
+function allSections() {
+  return S.static.divisions.flatMap((d) => d.sections.map(([code, name]) => ({ code, name, division: d.name })));
+}
+
+function sectionHints(text) {
+  const t = text.trim().toUpperCase();
+  if (!t) return [];
+  const secs = allSections();
+  const byCode = secs.filter((s) => s.code.startsWith(t));
+  const byName = secs.filter((s) => !s.code.startsWith(t) && s.name.toUpperCase().includes(t));
+  const out = [...byCode, ...byName];
+  if ('DX'.startsWith(t)) out.push({ code: 'DX', name: 'Outside US/Canada' });
+  return out.slice(0, 8);
+}
+
+function setStatus(text, kind = '', fromCheck = false) {
+  S.statusFromCheck = fromCheck;
+  const el = $('status');
+  el.textContent = text;
+  el.className = 'status ' + kind;
+}
+
+function utc(iso) {
+  return iso ? iso.slice(11, 16) + 'z' : '';
+}
+
+// ---- rendering ----------------------------------------------------------
+function renderHeader() {
+  const { event, station, stats } = S.state;
+  $('eventSummary').textContent = `${event.call || '—'} ${event.class} ${event.section}` + (event.gotaCall ? ` · GOTA ${event.gotaCall}` : '');
+  const role = station.role === 'gota' ? 'GOTA' : station.role === 'vhf' ? 'Free VHF' : 'Main';
+  $('stationSummary').textContent = `${station.name || 'Unnamed station'} · ${role} · Op ${station.operator || '—'}`;
+  const sc = stats.score;
+  $('scoreSummary').innerHTML = `QSOs <b>${sc.qsos}</b> · Score <b>${sc.total}</b> · Rate ${stats.rate.last60}/h · Secs ${stats.sectionsWorked.length}`;
+}
+
+function renderParked() {
+  const now = Date.now();
+  $('parkedList').innerHTML = S.state.parked.map((p) => {
+    const mins = Math.floor((now - p.parked_at) / 60000);
+    return `<span class="parked-chip" data-slot="${p.slot}"><span class="n">${p.slot}</span>${esc(p.call)}<span class="age">${mins}m</span></span>`;
+  }).join('') || '<span class="muted">none</span>';
+}
+
+function renderLog() {
+  const rows = S.state.recent;
+  $('logCount').textContent = `(${S.state.stats.score.qsos} QSOs${S.state.stats.score.dupes ? `, ${S.state.stats.score.dupes} dupes` : ''})`;
+  $('logBody').innerHTML = rows.map((q) => `
+    <tr data-id="${esc(q.id)}" class="${q.dupe ? 'dupe' : ''}" title="${q.dupe ? 'Dupe: scores zero' : ''}">
+      <td>${utc(q.ts)}</td><td>${esc(q.call)}</td><td>${esc(q.class)}</td><td>${esc(q.section)}</td>
+      <td>${esc(q.band)}</td><td>${esc(q.mode)}</td><td>${esc(q.operator)}</td>
+      <td><button class="del" data-del="${esc(q.id)}" title="Delete">✕</button></td>
+    </tr>`).join('');
+}
+
+function renderSections(flash = new Set()) {
+  const worked = new Set(S.state.stats.sectionsWorked);
+  const neededOnly = $('neededOnly').checked;
+  const total = allSections().length;
+  const workedCount = allSections().filter((s) => worked.has(s.code)).length;
+  $('sectionsCount').textContent = `${workedCount} of ${total} worked, ${total - workedCount} needed`;
+  $('sectionsGrid').innerHTML = S.static.divisions.map((d) => {
+    const secs = d.sections.filter(([code]) => !neededOnly || !worked.has(code));
+    if (!secs.length) return '';
+    return `<div class="division"><h4>${esc(d.name)}</h4><div class="secs">${secs.map(([code, name]) =>
+      `<span class="sec ${worked.has(code) ? 'worked' : ''} ${flash.has(code) ? 'flash' : ''}" title="${esc(name)}${S.state.stats.sectionCounts[code] ? ` · ${S.state.stats.sectionCounts[code]} QSOs` : ''}">${code}</span>`).join('')}</div></div>`;
+  }).join('');
+}
+
+function renderMatrix() {
+  const { matrix } = S.state.stats;
+  const groups = ['PH', 'CW', 'DG'];
+  const cur = { band: S.state.station.band, group: modeGroup(S.state.station.mode) };
+  const totals = { PH: 0, CW: 0, DG: 0 };
+  let body = '';
+  for (const band of S.static.bands.map((b) => b.id)) {
+    const row = matrix[band];
+    const sum = groups.reduce((a, g) => a + row[g], 0);
+    groups.forEach((g) => { totals[g] += row[g]; });
+    body += `<tr><td>${band}</td>${groups.map((g) => `<td class="${row[g] ? '' : 'zero'} ${band === cur.band && g === cur.group ? 'current' : ''}">${row[g]}</td>`).join('')}<td>${sum}</td></tr>`;
+  }
+  const all = groups.reduce((a, g) => a + totals[g], 0);
+  $('matrix').innerHTML = `<thead><tr><th>Band</th><th>Phone</th><th>CW</th><th>Digital</th><th>Total</th></tr></thead><tbody>${body}<tr class="total"><td>Total</td>${groups.map((g) => `<td>${totals[g]}</td>`).join('')}<td>${all}</td></tr></tbody>`;
+  const ops = Object.entries(S.state.stats.operators).sort((a, b) => b[1] - a[1]);
+  $('operators').innerHTML = ops.map(([op, n]) => `<span class="chip">${esc(op)} ${n}</span>`).join('') || '<span class="muted">No operators yet</span>';
+}
+
+function renderScore() {
+  const sc = S.state.stats.score;
+  const pts = { PH: 1, CW: 2, DG: 2 };
+  $('scoreDetail').innerHTML = `<table>
+    <tr><td>Phone QSOs</td><td>${sc.byModeGroup.PH}</td><td>× ${pts.PH}</td></tr>
+    <tr><td>CW QSOs</td><td>${sc.byModeGroup.CW}</td><td>× ${pts.CW}</td></tr>
+    <tr><td>Digital QSOs</td><td>${sc.byModeGroup.DG}</td><td>× ${pts.DG}</td></tr>
+    <tr><td>QSO points</td><td>${sc.qsoPoints}</td><td></td></tr>
+    <tr><td>Power multiplier</td><td>× ${sc.multiplier}</td><td class="muted">${esc(sc.powerLabel)}</td></tr>
+    <tr><td>Bonus points</td><td>${sc.bonus}</td><td></td></tr>
+    <tr><td>GOTA bonus</td><td>${sc.gotaBonus}</td><td class="muted">${sc.gotaQsos} GOTA QSOs × 5</td></tr>
+    <tr class="total"><td>Claimed score</td><td>${sc.total}</td><td></td></tr>
+    <tr><td class="muted">Dupes (not scored)</td><td class="muted">${sc.dupes}</td><td></td></tr>
+  </table>`;
+  for (const b of S.static.bonuses) {
+    const el = document.querySelector(`[data-bonus="${b.id}"]`);
+    if (!el || document.activeElement === el) continue;
+    const v = S.state.claims[b.id];
+    if (el.type === 'checkbox') el.checked = Boolean(v);
+    else el.value = v || '';
+  }
+}
+
+function renderSetup() {
+  const { event, station } = S.state;
+  const set = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v ?? ''; };
+  set('sCall', event.call); set('sGota', event.gotaCall); set('sClass', event.class);
+  set('sSection', event.section); set('sPower', event.power); set('sClub', event.club);
+  set('sStationName', station.name); set('sRole', station.role); set('sOperator', station.operator);
+  $('backupDir').textContent = S.state.backupDir;
+  const lb = S.state.lastBackup;
+  $('lastBackup').textContent = !lb ? 'No backup yet this session.' : lb.error ? `Last backup failed: ${lb.error}` : `Last backup ${new Date(lb.at).toLocaleTimeString()} → ${lb.file}`;
+}
+
+function renderMap() {
+  if (!S.map) return;
+  for (const layer of S.mapLayers) layer.setStyle((f) => shapeStyle(f.properties.name));
+}
+
+function shapeStyle(name) {
+  const secs = S.static.shapeSections[name] || [];
+  const worked = new Set(S.state.stats.sectionsWorked);
+  const n = secs.filter((s) => worked.has(s)).length;
+  if (!secs.length) return { fillColor: '#111820', fillOpacity: 0.6, color: '#1e2a36', weight: 0.5 };
+  if (n === 0) return { fillColor: '#1e2a36', fillOpacity: 0.9, color: '#3a4a5a', weight: 0.8 };
+  if (n === secs.length) return { fillColor: '#22c55e', fillOpacity: 0.85, color: '#16a34a', weight: 1 };
+  return { fillColor: '#86efac', fillOpacity: 0.8, color: '#22c55e', weight: 1 };
+}
+
+function shapeTooltip(name) {
+  const secs = S.static.shapeSections[name] || [];
+  const worked = new Set(S.state.stats.sectionsWorked);
+  if (!secs.length) return esc(name);
+  return `<b>${esc(name)}</b><br>${secs.map((s) => `${worked.has(s) ? '✓' : '·'} ${s}`).join('<br>')}`;
+}
+
+async function initMap() {
+  if (S.map) { S.map.invalidateSize(); return; }
+  const geo = await call(api.getGeo());
+  S.map = L.map('map', { attributionControl: false, zoomSnap: 0.25, worldCopyJump: false });
+  const us = window.topojson.feature(geo.us, geo.us.objects.states);
+  for (const fc of [us, geo.canada]) {
+    const layer = L.geoJSON(fc, {
+      style: (f) => shapeStyle(f.properties.name),
+      onEachFeature: (f, l) => l.bindTooltip(() => shapeTooltip(f.properties.name), { sticky: true }),
+    }).addTo(S.map);
+    S.mapLayers.push(layer);
+  }
+  S.map.fitBounds([[24, -126], [58, -58]]);
+}
+
+function renderAll(flash) {
+  renderHeader();
+  renderParked();
+  renderLog();
+  renderSections(flash);
+  renderMatrix();
+  renderScore();
+  renderSetup();
+  renderMap();
+}
+
+async function refresh(flash) {
+  S.state = await call(api.getState());
+  if (!S.editing) {
+    if (document.activeElement !== F.band) F.band.value = S.state.station.band;
+    if (document.activeElement !== F.mode) F.mode.value = S.state.station.mode;
+  }
+  renderAll(flash);
+}
+
+// ---- entry --------------------------------------------------------------
+function clearEntry() {
+  F.call.value = ''; F.cls.value = ''; F.section.value = ''; F.freq.value = '';
+  for (const el of [F.call, F.cls, F.section]) el.classList.remove('field-error', 'dupe');
+  $('partials').innerHTML = ''; $('sectionHints').innerHTML = '';
+  if (S.editing) {
+    S.editing = null;
+    $('entry').classList.remove('editing');
+    $('btnLog').textContent = 'Log';
+    $('btnCancelEdit').classList.add('hidden');
+    F.band.value = S.state.station.band;
+    F.mode.value = S.state.station.mode;
+  }
+  F.call.focus();
+}
+
+async function checkCall() {
+  const text = F.call.value.trim();
+  if (!text) { F.call.classList.remove('dupe'); $('partials').innerHTML = ''; if (S.statusFromCheck) setStatus(''); return; }
+  const res = await call(api.checkCall(text, F.band.value, modeGroup(F.mode.value)));
+  if (F.call.value.trim().toUpperCase() !== res.call) return; // typed on since
+  const dupe = res.dupe && !(S.editing && S.editing.call === res.call);
+  F.call.classList.toggle('dupe', dupe);
+  const others = res.worked.filter((w) => !(w.band === F.band.value && w.mode_group === modeGroup(F.mode.value)));
+  if (dupe) setStatus(`DUPE: ${res.call} already worked on ${F.band.value} ${modeGroup(F.mode.value)}`, 'bad', true);
+  else if (others.length) setStatus(`${res.call} worked on ${others.map((w) => `${w.band} ${w.mode_group}`).join(', ')}: new here`, 'good', true);
+  else if (S.statusFromCheck) setStatus('');
+  $('partials').innerHTML = res.partials.filter((c) => c !== res.call)
+    .map((c) => `<span class="hint" data-call="${esc(c)}">${esc(c)}</span>`).join('');
+}
+
+function scheduleCheck() {
+  clearTimeout(S.checkTimer);
+  S.checkTimer = setTimeout(() => checkCall().catch(() => {}), 120);
+}
+
+function renderSectionHints() {
+  const hints = sectionHints(F.section.value);
+  $('sectionHints').innerHTML = F.section.value.trim()
+    ? hints.map((s) => `<span class="hint" data-sec="${s.code}" title="${esc(s.name)}">${s.code}</span>`).join('') || '<span class="muted">no match</span>'
+    : '';
+}
+
+async function parkCurrent() {
+  const text = F.call.value.replace(/\//g, '').trim();
+  if (!text) { F.call.value = ''; return; }
+  const slot = await call(api.park(text));
+  setStatus(`Parked ${text.toUpperCase()} in slot ${slot}`, 'warn');
+  F.call.value = ''; F.cls.value = ''; F.section.value = '';
+  F.call.classList.remove('dupe');
+  $('partials').innerHTML = ''; $('sectionHints').innerHTML = '';
+  await refresh();
+  F.call.focus();
+}
+
+async function recallParked(slot) {
+  if (!S.state.parked.some((p) => p.slot === slot)) return;
+  // Whatever is in the call field now gets parked, so nothing is lost.
+  const current = F.call.value.replace(/\//g, '').trim();
+  const recalled = await call(api.unpark(slot));
+  if (current) await call(api.park(current));
+  F.call.value = recalled || '';
+  F.cls.value = ''; F.section.value = '';
+  setStatus(`Recalled ${recalled}` + (current ? `; parked ${current.toUpperCase()}` : ''), 'warn');
+  await refresh();
+  F.call.focus();
+  F.call.setSelectionRange(F.call.value.length, F.call.value.length);
+  scheduleCheck();
+}
+
+async function submit() {
+  for (const el of [F.call, F.cls, F.section]) el.classList.remove('field-error');
+  let section = F.section.value.trim();
+  const hints = sectionHints(section);
+  const exact = hints.find((h) => h.code === section.toUpperCase() || h.name.toUpperCase() === section.toUpperCase());
+  if (!exact && hints.length === 1) section = hints[0].code;
+  const input = {
+    call: F.call.value, class: F.cls.value, section,
+    band: F.band.value, mode: F.mode.value, freq_khz: F.freq.value.trim() || null,
+  };
+  const before = new Set(S.state.stats.sectionsWorked);
+  try {
+    let q;
+    if (S.editing) {
+      q = await call(api.updateQso(S.editing.id, input));
+      setStatus(`Updated ${q.call}`, 'good');
+    } else {
+      q = await call(api.logQso(input));
+    }
+    const wasEdit = Boolean(S.editing);
+    clearEntry();
+    await refresh();
+    const fresh = new Set(S.state.stats.sectionsWorked.filter((s) => !before.has(s)));
+    if (fresh.size) renderSections(fresh);
+    if (!wasEdit) {
+      const dupe = S.state.recent.find((r) => r.id === q.id)?.dupe;
+      setStatus(`Logged ${q.call} ${q.class} ${q.section} on ${q.band} ${q.mode_group}` + (dupe ? ' (dupe, 0 points)' : '') + (fresh.size ? ` · NEW SECTION ${[...fresh].join(' ')}` : ''), dupe ? 'warn' : 'good');
+    }
+  } catch (err) {
+    const el = { call: F.call, class: F.cls, section: F.section }[err.field];
+    if (el) { el.classList.add('field-error'); el.focus(); el.select(); }
+    setStatus(err.message, 'bad');
+  }
+}
+
+function startEdit(q) {
+  S.editing = q;
+  F.call.value = q.call; F.cls.value = q.class; F.section.value = q.section;
+  F.band.value = q.band; F.mode.value = q.mode; F.freq.value = q.freq_khz ?? '';
+  $('entry').classList.add('editing');
+  $('btnLog').textContent = 'Save';
+  $('btnCancelEdit').classList.remove('hidden');
+  setStatus(`Editing ${q.call} from ${utc(q.ts)}. Enter saves, Esc cancels.`, 'warn');
+  F.call.focus();
+}
+
+// ---- wiring -------------------------------------------------------------
+function wire() {
+  F.call.addEventListener('input', () => {
+    if (F.call.value.includes('//')) { parkCurrent(); return; }
+    scheduleCheck();
+  });
+  F.section.addEventListener('input', renderSectionHints);
+  F.band.addEventListener('change', async () => {
+    if (!S.editing) await call(api.setStation({ band: F.band.value }));
+    scheduleCheck(); await refresh();
+  });
+  F.mode.addEventListener('change', async () => {
+    if (!S.editing) await call(api.setStation({ mode: F.mode.value }));
+    scheduleCheck(); await refresh();
+  });
+  $('btnLog').addEventListener('click', submit);
+  $('btnCancelEdit').addEventListener('click', () => { clearEntry(); setStatus(''); });
+
+  // Space moves between exchange fields, as in most contest loggers.
+  F.call.addEventListener('keydown', (e) => { if (e.key === ' ') { e.preventDefault(); F.cls.focus(); F.cls.select(); } });
+  F.cls.addEventListener('keydown', (e) => { if (e.key === ' ') { e.preventDefault(); F.section.focus(); F.section.select(); } });
+
+  document.addEventListener('keydown', (e) => {
+    const inEntry = $('entry').contains(document.activeElement);
+    if (e.key === 'F12') { e.preventDefault(); parkCurrent(); return; }
+    if (e.altKey && /^Digit[1-9]$/.test(e.code)) { e.preventDefault(); recallParked(Number(e.code.slice(5))); return; }
+    if (e.key === 'Escape') { e.preventDefault(); clearEntry(); setStatus(''); return; }
+    if (e.key === 'Enter' && inEntry && document.activeElement.tagName !== 'BUTTON') { e.preventDefault(); submit(); }
+  });
+
+  $('partials').addEventListener('click', (e) => {
+    const c = e.target.closest('[data-call]');
+    if (c) { F.call.value = c.dataset.call; scheduleCheck(); F.cls.focus(); }
+  });
+  $('sectionHints').addEventListener('click', (e) => {
+    const s = e.target.closest('[data-sec]');
+    if (s) { F.section.value = s.dataset.sec; renderSectionHints(); F.section.focus(); }
+  });
+  $('parkedList').addEventListener('click', (e) => {
+    const c = e.target.closest('[data-slot]');
+    if (c) recallParked(Number(c.dataset.slot));
+  });
+
+  $('logBody').addEventListener('click', async (e) => {
+    const del = e.target.closest('[data-del]');
+    if (del) {
+      e.stopPropagation();
+      const q = S.state.recent.find((r) => r.id === del.dataset.del);
+      if (q && window.confirm(`Delete ${q.call} on ${q.band} ${q.mode}?`)) {
+        await call(api.deleteQso(q.id));
+        if (S.editing && S.editing.id === q.id) clearEntry();
+        await refresh();
+        setStatus(`Deleted ${q.call}`, 'warn');
+      }
+      return;
+    }
+    const row = e.target.closest('tr[data-id]');
+    if (row) startEdit(S.state.recent.find((r) => r.id === row.dataset.id));
+  });
+
+  $('tabs').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-tab]');
+    if (!b) return;
+    document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('active', x === b));
+    document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('hidden', t.id !== `tab-${b.dataset.tab}`));
+    if (b.dataset.tab === 'map') initMap().catch((err) => setStatus(`Map failed: ${err.message}`, 'bad'));
+  });
+  $('neededOnly').addEventListener('change', () => renderSections());
+
+  const ev = (id, key, upper = true) => $(id).addEventListener('change', async () => {
+    const v = upper ? $(id).value.trim().toUpperCase() : $(id).value.trim();
+    await call(api.setEvent({ [key]: v })); await refresh();
+  });
+  ev('sCall', 'call'); ev('sGota', 'gotaCall'); ev('sClass', 'class'); ev('sSection', 'section');
+  ev('sPower', 'power', false); ev('sClub', 'club', false);
+  const st = (id, key, upper = true) => $(id).addEventListener('change', async () => {
+    const v = upper ? $(id).value.trim().toUpperCase() : $(id).value.trim();
+    await call(api.setStation({ [key]: v })); await refresh();
+  });
+  st('sStationName', 'name', false); st('sRole', 'role', false); st('sOperator', 'operator');
+
+  $('btnBackupDir').addEventListener('click', async () => { await call(api.chooseBackupDir()); await refresh(); });
+  $('btnBackupNow').addEventListener('click', async () => { await call(api.backupNow()); await refresh(); });
+  $('btnAdif').addEventListener('click', async () => {
+    const f = await call(api.exportAdif()); if (f) setStatus(`ADIF saved to ${f}`, 'good');
+  });
+  $('btnCabrillo').addEventListener('click', async () => {
+    const f = await call(api.exportCabrillo()); if (f) setStatus(`Cabrillo saved to ${f}`, 'good');
+  });
+}
+
+function buildStaticUi() {
+  F.band.innerHTML = S.static.bands.map((b) => `<option value="${b.id}">${b.id}</option>`).join('');
+  F.mode.innerHTML = S.static.modes.map((m) => `<option value="${m.id}">${m.id}</option>`).join('');
+  $('sPower').innerHTML = S.static.power.map((p) => `<option value="${p.id}">${esc(p.label)} (×${p.multiplier})</option>`).join('');
+  $('bonusList').innerHTML = S.static.bonuses.map((b) => `
+    <label for="b-${b.id}">${esc(b.label)} <span class="muted">(${b.classes.split('').join('/')})</span></label>
+    ${b.per ? `<input type="number" min="0" id="b-${b.id}" data-bonus="${b.id}">` : `<input type="checkbox" id="b-${b.id}" data-bonus="${b.id}">`}
+    <span class="pts">${b.points}${b.per ? ' each' : ''}</span>`).join('');
+  $('bonusList').addEventListener('change', async (e) => {
+    const el = e.target.closest('[data-bonus]');
+    if (!el) return;
+    const value = el.type === 'checkbox' ? el.checked : Number(el.value) || 0;
+    await call(api.setBonus(el.dataset.bonus, value));
+    await refresh();
+  });
+}
+
+async function init() {
+  S.static = await call(api.getStatic());
+  buildStaticUi();
+  wire();
+  await refresh();
+  setInterval(() => refresh().catch(() => {}), 30000); // rates and parked ages
+  F.call.focus();
+}
+
+init().catch((err) => setStatus(`Startup failed: ${err.message}`, 'bad'));

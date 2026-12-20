@@ -1,0 +1,49 @@
+{
+  "name": "n4jhc-logger",
+  "version": "0.1.0",
+  "description": "Networked, offline-first ham radio logger for ARRL Field Day",
+  "main": "src/main/main.js",
+  "author": "N4JHC",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test --no-warnings=ExperimentalWarning",
+    "build:win": "electron-builder --win",
+    "build:mac": "electron-builder --mac"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "leaflet": "^1.9.4",
+    "topojson-client": "^3.1.0"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "com.n4jhc.logger",
+    "productName": "N4JHC Logger",
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "node_modules/leaflet/dist/**/*",
+      "node_modules/topojson-client/dist/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.utilities"
+    }
+  }
+}
