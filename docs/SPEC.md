@@ -80,10 +80,11 @@ No main station. Every station is an equal peer holding the whole log.
 **Sync**
 
 - Every change (new QSO, edit, delete) is an entry in an append-only change log: random ID, origin station, per-station sequence number, timestamp.
-- Discovery by UDP broadcast on the LAN, with a manual IP list fallback.
-- Peers connect over WebSockets, exchange "I have station N up to change X", and send only what is missing.
+- Discovery by UDP broadcast on the LAN (port 47811), with a manual IP list fallback.
+- Peers pull from each other over HTTP (port 47812), sending "I have station N up to change X" and getting back only what is missing. Requests and responses are signed with HMAC-SHA256 under the event key. A local change sends a UDP poke so peers pull at once.
 - Concurrent edits: later change wins. Deletes are kept as markers.
 - A shared event key keeps other loggers on the same wifi out.
+- Event settings, operators, bonuses, the settings password and the dashboard link are shared settings with a version; the newest wins on every station.
 
 **Failure cases**
 

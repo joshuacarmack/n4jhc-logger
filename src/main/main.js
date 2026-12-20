@@ -13,6 +13,8 @@ const { DIVISIONS, SHAPE_SECTIONS, suggestSections } = require('../core/sections
 const { BAND_PLAN, COMMON, LICENSE_NAMES, checkFrequency } = require('../core/bandplan');
 const { normalizeCall, looksLikeCall } = require('../core/callsign');
 const crypto = require('node:crypto');
+const { SyncNode, keyId } = require('../net/sync-node');
+const { Uploader } = require('../net/uploader');
 
 const BACKUP_EVERY_MS = 10 * 60 * 1000;
 const UNLOCK_MS = 15 * 60 * 1000;
@@ -24,12 +26,28 @@ let store;
 let win;
 let backupTimer;
 let unlockedUntil = 0;
+let sync;
+let uploader;
 
 const DEFAULT_EVENT = { year: DEFAULT_YEAR, call: 'W4TRC', gotaCall: '', class: '1A', section: 'TN', power: 'low', club: '' };
 const DEFAULT_STATION = { name: '', role: 'main', operator: '', band: '20m', mode: 'SSB', theme: 'light' };
 
+// Settings shared by every station live in the store's shared settings and
+// travel with sync. Older logs kept them in plain meta, so fall back to that.
+function shared(name, fallback) {
+  return store.getShared(name, store.getMeta(name, fallback));
+}
+
 function event() {
-  return { ...DEFAULT_EVENT, ...store.getMeta('event', {}) };
+  return { ...DEFAULT_EVENT, ...shared('event', {}) };
+}
+
+function network() {
+  return { eventKey: '', manualPeers: [], ...store.getMeta('network', {}) };
+}
+
+function dashboard() {
+  return { url: '', secret: '', ...shared('dashboard', {}) };
 }
 
 function station() {
@@ -37,12 +55,12 @@ function station() {
 }
 
 function claims() {
-  return store.getMeta('bonuses', {});
+  return shared('bonuses', {});
 }
 
 // Operators known to this event: call, name and license class (E, A, G or T).
 function operators() {
-  return store.getMeta('operators', []);
+  return shared('operators', []);
 }
 
 // ---- settings password ---------------------------------------------------
@@ -53,14 +71,14 @@ function hashPassword(pw, salt = crypto.randomBytes(16).toString('hex')) {
 }
 
 function passwordMatches(pw) {
-  const rec = store.getMeta('settings_password', null);
+  const rec = shared('settings_password', null);
   if (!rec) return true;
   const { hash } = hashPassword(pw, rec.salt);
   return crypto.timingSafeEqual(Buffer.from(hash, 'hex'), Buffer.from(rec.hash, 'hex'));
 }
 
 function authStatus() {
-  const hasPassword = Boolean(store.getMeta('settings_password', null));
+  const hasPassword = Boolean(shared('settings_password', null));
   return { hasPassword, unlocked: !hasPassword || Date.now() < unlockedUntil, until: hasPassword ? unlockedUntil : null };
 }
 
@@ -84,6 +102,7 @@ function state() {
     lastBackup: store.getMeta('last_backup', null),
     parked: store.listParked(),
     operators: operators(),
+    network: networkState(),
     auth: authStatus(),
     recent: store.recent(100),
     stats: buildStats(store.allQsos(), ev, claims()),
@@ -127,6 +146,46 @@ function runBackup() {
   }
 }
 
+// After any local change: tell peers to pull now and queue a dashboard upload.
+function changed() {
+  if (sync) sync.poke();
+  if (uploader) uploader.nudge();
+}
+
+function notifyRenderer() {
+  if (win && !win.isDestroyed()) win.webContents.send('state:changed');
+}
+
+function networkState() {
+  const net = network();
+  const dash = dashboard();
+  const me = station();
+  const peers = sync ? sync.peerList() : [];
+  const warnings = [];
+  const modeGroup = (m) => (MODES.find((x) => x.id === m) || {}).group;
+  for (const p of peers) {
+    if (!p.online) continue;
+    if (p.clockSkewMs != null && Math.abs(p.clockSkewMs) > 60000) {
+      warnings.push(`${p.name || p.address}'s clock is ${Math.round(Math.abs(p.clockSkewMs) / 1000)} s ${p.clockSkewMs > 0 ? 'ahead of' : 'behind'} this station`);
+    }
+    if (p.band === me.band && modeGroup(p.mode) === modeGroup(me.mode) && p.role !== 'gota' && me.role !== 'gota') {
+      warnings.push(`${p.name || p.address} is also on ${me.band} ${modeGroup(me.mode)}: only one signal per band and mode`);
+    }
+  }
+  return {
+    keySet: Boolean(net.eventKey),
+    keyId: net.eventKey ? keyId(net.eventKey) : '',
+    eventKey: authStatus().unlocked ? net.eventKey : '',
+    manualPeers: net.manualPeers,
+    port: sync ? sync.port : null,
+    peers,
+    warnings,
+    dashboardUrl: dash.url,
+    dashboardSecretSet: Boolean(dash.secret),
+    upload: uploader ? uploader.status : null,
+  };
+}
+
 function registerIpc() {
   handle('state:get', () => state());
   handle('static:get', () => staticData());
@@ -134,17 +193,40 @@ function registerIpc() {
   handle('qso:log', (input) => {
     const q = store.logQso(input, station());
     store.clearParkedCall(q.call);
+    changed();
     return q;
   });
-  handle('qso:update', (id, patch) => store.updateQso(id, patch, station()));
-  handle('qso:delete', (id) => store.deleteQso(id));
+  handle('qso:update', (id, patch) => { const q = store.updateQso(id, patch, station()); changed(); return q; });
+  handle('qso:delete', (id) => { const ok = store.deleteQso(id); changed(); return ok; });
+
+  handle('settings:network', (patch) => {
+    requireUnlocked();
+    const next = { ...network() };
+    if (patch.eventKey !== undefined) next.eventKey = String(patch.eventKey).trim();
+    if (patch.manualPeers !== undefined) {
+      next.manualPeers = String(patch.manualPeers).split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
+    }
+    store.setMeta('network', next);
+    sync.pullAll();
+    return networkState();
+  });
+  handle('settings:dashboard', (patch) => {
+    requireUnlocked();
+    const next = { ...dashboard() };
+    if (patch.url !== undefined) next.url = String(patch.url).trim();
+    if (patch.secret !== undefined) next.secret = String(patch.secret).trim();
+    store.setShared('dashboard', next);
+    changed();
+    return networkState();
+  });
+  handle('upload:now', async () => { await uploader.tick(); return networkState(); });
   handle('call:check', (call, band, modeGroup) => store.checkCall(call, band, modeGroup, station().role));
   handle('section:suggest', (text) => suggestSections(text));
 
   handle('park:add', (call) => store.park(call));
   handle('park:take', (slot) => store.unpark(slot));
 
-  handle('settings:event', (patch) => { requireUnlocked(); store.setMeta('event', { ...event(), ...patch }); return event(); });
+  handle('settings:event', (patch) => { requireUnlocked(); store.setShared('event', { ...event(), ...patch }); changed(); return event(); });
   handle('settings:station', (patch) => {
     if (Object.keys(patch).some((k) => !OPEN_STATION_KEYS.has(k))) requireUnlocked();
     store.setMeta('station', { ...station(), ...patch });
@@ -160,9 +242,10 @@ function registerIpc() {
   handle('auth:set', (pw) => {
     requireUnlocked();
     const p = String(pw || '');
-    if (!p) { store.setMeta('settings_password', null); return authStatus(); }
+    if (!p) { store.setShared('settings_password', null); changed(); return authStatus(); }
     if (p.length < 4) throw new Error('Use at least 4 characters');
-    store.setMeta('settings_password', hashPassword(p));
+    store.setShared('settings_password', hashPassword(p));
+    changed();
     unlockedUntil = Date.now() + UNLOCK_MS;
     return authStatus();
   });
@@ -174,13 +257,15 @@ function registerIpc() {
     const list = operators().filter((o) => o.call !== call);
     list.push({ call, name: String(op.name || '').trim(), license });
     list.sort((a, b) => a.call.localeCompare(b.call));
-    store.setMeta('operators', list);
+    store.setShared('operators', list);
+    changed();
     return list;
   });
   handle('ops:remove', (callsign) => {
     requireUnlocked();
     const list = operators().filter((o) => o.call !== normalizeCall(callsign));
-    store.setMeta('operators', list);
+    store.setShared('operators', list);
+    changed();
     return list;
   });
   handle('freq:check', (khz, band, modeGroup) => {
@@ -191,7 +276,8 @@ function registerIpc() {
     const c = claims();
     if (!value) delete c[id];
     else c[id] = value;
-    store.setMeta('bonuses', c);
+    store.setShared('bonuses', c);
+    changed();
     return c;
   });
 
@@ -250,6 +336,24 @@ app.whenReady().then(() => {
   const dbFile = process.env.N4JHC_DB || path.join(app.getPath('userData'), 'n4jhc-log.sqlite');
   store = new LogStore(dbFile);
   registerIpc();
+  sync = new SyncNode({
+    store,
+    getConfig: () => network(),
+    stationInfo: () => { const st = station(); return { name: st.name, operator: st.operator, band: st.band, mode: st.mode, role: st.role }; },
+    port: Number(process.env.N4JHC_SYNC_PORT) || 47812,
+    udpPort: Number(process.env.N4JHC_UDP_PORT) || 47811,
+  });
+  sync.on('changed', () => { uploader.nudge(); notifyRenderer(); });
+  sync.on('error', (err) => console.error('sync:', err.message));
+  sync.start().catch((err) => console.error('sync failed to start:', err.message));
+  uploader = new Uploader({
+    store,
+    getConfig: () => {
+      const ev = event();
+      return { ...dashboard(), event: ev, station: station(), stats: buildStats(store.allQsos(), ev, claims()) };
+    },
+  });
+  uploader.start();
   createWindow();
   backupTimer = setInterval(runBackup, BACKUP_EVERY_MS);
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
@@ -261,5 +365,7 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', () => {
   clearInterval(backupTimer);
+  if (uploader) uploader.stop();
+  if (sync) sync.stop();
   if (store) { runBackup(); store.close(); store = null; }
 });

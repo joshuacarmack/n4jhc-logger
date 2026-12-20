@@ -98,6 +98,36 @@ class LogStore {
       .run(key, JSON.stringify(value));
   }
 
+  // ---- shared settings -------------------------------------------------
+  // Settings every station must agree on (event, operators, bonuses, the
+  // settings password, the dashboard link). Each carries a version; sync keeps
+  // the highest, so the last change made on any station wins everywhere.
+  getShared(name, fallback = null) {
+    const rec = this.getMeta('shared:' + name, null);
+    return rec ? rec.value : fallback;
+  }
+
+  setShared(name, value) {
+    const rec = { value, version: this._nextVersion() };
+    this.setMeta('shared:' + name, rec);
+    return rec;
+  }
+
+  // Apply a shared setting from a peer. Returns true if it replaced ours.
+  applyShared(name, rec) {
+    if (!rec || typeof rec.version !== 'string') return false;
+    const cur = this.getMeta('shared:' + name, null);
+    if (cur && cur.version >= rec.version) return false;
+    this._observeVersion(rec.version);
+    this.setMeta('shared:' + name, { value: rec.value, version: rec.version });
+    return true;
+  }
+
+  sharedSnapshot() {
+    const rows = this.db.prepare("SELECT k, v FROM meta WHERE k LIKE 'shared:%'").all();
+    return Object.fromEntries(rows.map((r) => [r.k.slice(7), JSON.parse(r.v)]));
+  }
+
   // ---- versions ---------------------------------------------------------
   // Hybrid clock: wall time in ms, a counter to break ties within one ms, and
   // the station id so two stations never mint the same version. Strings sort
@@ -107,6 +137,12 @@ class LogStore {
     if (ms === this._lastMs) this._counter += 1;
     else { this._lastMs = ms; this._counter = 0; }
     return `${String(ms).padStart(15, '0')}.${String(this._counter).padStart(4, '0')}.${this.stationId}`;
+  }
+
+  // The dashboard wants an integer revision: milliseconds x 1000 + counter.
+  static revOf(version) {
+    const [ms, counter] = String(version).split('.');
+    return Number(ms) * 1000 + Number(counter || 0);
   }
 
   _observeVersion(version) {

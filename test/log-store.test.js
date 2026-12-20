@@ -102,3 +102,14 @@ test('call parking replaces the oldest when all 9 are full', () => {
   assert.equal(s.park('N4NEW'), 1);
   assert.equal(s.listParked().find((p) => p.slot === 1).call, 'N4NEW');
 });
+
+test('shared settings: the newest version wins on every station', () => {
+  const a = store();
+  const b = store(Date.parse('2026-06-27T18:00:00Z') + 5000);
+  a.setShared('event', { call: 'W4TRC' });
+  b.setShared('event', { call: 'W4XXX' }); // later
+  assert.equal(a.applyShared('event', b.sharedSnapshot().event), true);
+  assert.equal(b.applyShared('event', a.sharedSnapshot().event), false);
+  assert.equal(a.getShared('event').call, 'W4XXX');
+  assert.equal(LogStore.revOf('001797724550933.0004.abc'), 1797724550933004);
+});

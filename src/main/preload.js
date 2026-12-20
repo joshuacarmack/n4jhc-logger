@@ -28,4 +28,8 @@ contextBridge.exposeInMainWorld('logger', {
   addOperator: call('ops:add'),
   removeOperator: call('ops:remove'),
   checkFreq: call('freq:check'),
+  setNetwork: call('settings:network'),
+  setDashboard: call('settings:dashboard'),
+  uploadNow: call('upload:now'),
+  onChanged: (fn) => ipcRenderer.on('state:changed', () => fn()),
 });

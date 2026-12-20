@@ -24,6 +24,7 @@
       </div>
     </div>
     <div class="clock"><div id="clockUtc" class="utc"></div><div id="clockLocal" class="local"></div></div>
+    <div class="netbadge" id="netBadge"></div>
     <div class="score" id="scoreSummary"></div>
     <button id="btnTheme" class="theme-toggle" title="Switch between the high-contrast day theme and the dim night theme">Night</button>
   </header>
@@ -70,6 +71,7 @@
         <button data-tab="bands">Bands</button>
         <button data-tab="bandplan">Band plan</button>
         <button data-tab="score">Score &amp; bonus</button>
+        <button data-tab="network">Network</button>
         <button data-tab="setup">Setup</button>
       </nav>
 
@@ -102,6 +104,16 @@
         <div id="bonusList" class="bonus-list"></div>
       </div>
 
+      <div class="tab hidden" id="tab-network">
+        <div id="netWarnings"></div>
+        <h3>Stations</h3>
+        <div id="peerTable"></div>
+        <p id="netSelf" class="muted small"></p>
+        <h3>Public dashboard</h3>
+        <div id="uploadState"></div>
+        <p><button id="btnUploadNow">Upload now</button></p>
+      </div>
+
       <div class="tab hidden" id="tab-setup">
         <div id="setupLock" class="lock hidden">
           <h3>Settings are locked</h3>
@@ -130,6 +142,17 @@
         <h3>Settings password</h3>
         <p id="pwState" class="muted"></p>
         <p><input id="newPw" type="password" autocomplete="new-password" placeholder="New password"> <button id="btnSetPw">Set password</button> <button id="btnClearPw">Remove password</button> <button id="btnLockNow">Lock now</button></p>
+        <h3>Network (this station)</h3>
+        <p class="muted">Every station needs the same event key. Stations find each other on the wifi by themselves; list IP addresses only if they don't.</p>
+        <div class="form-grid">
+          <label>Event key<input id="nKey" type="password" autocomplete="off" placeholder="Same on every station"></label>
+          <label class="span2">Manual peers (optional)<input id="nPeers" placeholder="192.168.1.21 192.168.1.22"></label>
+        </div>
+        <h3>Public dashboard (shared)</h3>
+        <div class="form-grid">
+          <label class="span2">Worker URL<input id="dUrl" placeholder="https://w4trc-fieldday.example.workers.dev"></label>
+          <label>Ingest secret<input id="dSecret" type="password" autocomplete="off"></label>
+        </div>
         <h3>Backups and export</h3>
         <p class="muted">Every 10 minutes this station writes an ADIF copy of the whole log to the backup folder.</p>
         <p>Folder: <span id="backupDir" class="mono"></span> <button id="btnBackupDir">Change…</button> <button id="btnBackupNow">Back up now</button></p>

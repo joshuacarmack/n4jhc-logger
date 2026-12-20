@@ -301,6 +301,48 @@ function renderBandPlan() {
     + (common ? `<h3>Common frequencies</h3><div class="chips">${common}</div>` : '');
 }
 
+// ---- network --------------------------------------------------------------
+function ago(ms) {
+  if (!ms) return 'never';
+  const s = Math.round((Date.now() - ms) / 1000);
+  return s < 60 ? `${s}s ago` : `${Math.round(s / 60)}m ago`;
+}
+
+function renderNetwork() {
+  const n = S.state.network;
+  const online = n.peers.filter((p) => p.online).length;
+  const up = n.upload || {};
+  const dash = up.state === 'ok' ? 'Dash ✓' : up.state === 'error' ? 'Dash ✗' : 'Dash off';
+  const badge = $('netBadge');
+  badge.textContent = !n.keySet ? 'LAN: no event key' : `LAN ${online}/${n.peers.length} · ${dash}`;
+  badge.className = 'netbadge ' + (!n.keySet ? 'bad' : n.warnings.length || up.state === 'error' || n.peers.some((p) => !p.online) ? 'warn' : 'ok');
+  badge.title = n.warnings.join('\n');
+
+  $('netWarnings').innerHTML = (!n.keySet ? ['Set the event key in Setup so this station can sync.'] : []).concat(n.warnings)
+    .map((w) => `<div class="warnbox">${esc(w)}</div>`).join('');
+  $('peerTable').innerHTML = n.peers.length
+    ? `<table class="peers"><thead><tr><th>Station</th><th>Operator</th><th>Band / mode</th><th>Last heard</th><th>Address</th></tr></thead><tbody>${n.peers.map((p) => `
+      <tr><td><span class="dot ${p.online ? 'on' : 'off'}"></span>${esc(p.name || '(unnamed)')}${p.role && p.role !== 'main' ? ` <span class="muted">${esc(p.role.toUpperCase())}</span>` : ''}</td>
+      <td class="mono">${esc(p.operator)}</td><td class="mono">${esc(p.band)} ${esc(p.mode)}</td>
+      <td>${p.online ? 'now' : esc(ago(p.lastSeen))}${p.lastError && !p.online ? ` <span class="muted">(${esc(p.lastError)})</span>` : ''}</td>
+      <td class="mono">${esc(p.address)}:${p.port}</td></tr>`).join('')}</tbody></table>`
+    : '<p class="muted">No other stations found yet. Check that every station has the same event key and is on the same wifi.</p>';
+  $('netSelf').textContent = `This station listens on port ${n.port ?? '—'}${n.keyId ? ` · event key id ${n.keyId}` : ''}. Logging never waits for the network.`;
+  const lines = !n.dashboardUrl || !n.dashboardSecretSet
+    ? ['Dashboard uploads are off: set the Worker URL and ingest secret in Setup.']
+    : [
+      `Status: ${up.state === 'ok' ? 'connected' : up.state === 'error' ? 'not reaching the dashboard' : 'waiting'}`,
+      `Last upload: ${ago(up.lastOk)}`,
+      `Changes waiting to upload: ${up.pending ?? 0}`,
+      up.lastError ? `Last error: ${up.lastError}` : '',
+    ].filter(Boolean);
+  $('uploadState').innerHTML = lines.map((l) => `<div>${esc(l)}</div>`).join('');
+  const set = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v ?? ''; };
+  set('nKey', n.eventKey); set('nPeers', (n.manualPeers || []).join(' ')); set('dUrl', n.dashboardUrl);
+  $('nKey').placeholder = n.keySet && !n.eventKey ? '(set, hidden)' : 'Same on every station';
+  $('dSecret').placeholder = n.dashboardSecretSet ? '(set, hidden)' : '';
+}
+
 function renderAll(flash) {
   renderHeader();
   renderParked();
@@ -311,6 +353,7 @@ function renderAll(flash) {
   renderSetup();
   renderMap();
   renderBandPlan();
+  renderNetwork();
 }
 
 async function refresh(flash) {
@@ -566,6 +609,13 @@ function wire() {
     if (window.confirm('Remove the settings password?')) { await call(api.setPassword('')); await refresh(); }
   }));
   $('btnLockNow').addEventListener('click', guarded(async () => { await call(api.lock()); await refresh(); }));
+  $('nKey').addEventListener('change', guarded(async () => { await call(api.setNetwork({ eventKey: $('nKey').value })); await refresh(); }));
+  $('nPeers').addEventListener('change', guarded(async () => { await call(api.setNetwork({ manualPeers: $('nPeers').value })); await refresh(); }));
+  $('dUrl').addEventListener('change', guarded(async () => { await call(api.setDashboard({ url: $('dUrl').value })); await refresh(); }));
+  $('dSecret').addEventListener('change', guarded(async () => { await call(api.setDashboard({ secret: $('dSecret').value })); $('dSecret').value = ''; await refresh(); }));
+  $('btnUploadNow').addEventListener('click', guarded(async () => { await call(api.uploadNow()); await refresh(); }));
+  let changedTimer;
+  api.onChanged(() => { clearTimeout(changedTimer); changedTimer = setTimeout(() => refresh().catch(() => {}), 150); });
   $('bpBands').addEventListener('click', (e) => { const b = e.target.closest('[data-bp]'); if (b) { S.bpBand = b.dataset.bp; renderBandPlan(); } });
 
   $('btnTheme').addEventListener('click', async () => {
@@ -607,7 +657,7 @@ async function init() {
   buildStaticUi();
   wire();
   await refresh();
-  setInterval(() => refresh().catch(() => {}), 30000); // rates, parked ages, lock expiry
+  setInterval(() => refresh().catch(() => {}), 5000); // peers, upload state, rates, parked ages, lock expiry
   tickClock();
   setInterval(tickClock, 1000);
   F.call.focus();

@@ -1,0 +1,301 @@
+'use strict';
+
+// Peer-to-peer LAN sync. There is no main station: every station runs one of
+// these, holds the whole log, and pulls from every peer it knows the changes
+// it lacks. A station that was off catches up on its next pull.
+//
+// - Discovery: UDP broadcast announcements, plus an optional manual peer list
+//   for networks that block broadcast.
+// - Transport: HTTP POST /n4jhc/sync. Request and response bodies are signed
+//   with HMAC-SHA256 under the event key, so a logger from another event (or
+//   anyone else on the wifi) can't read or inject QSOs.
+// - A local change sends a UDP "poke" so peers pull at once instead of waiting
+//   for the next round.
+
+const http = require('node:http');
+const dgram = require('node:dgram');
+const os = require('node:os');
+const crypto = require('node:crypto');
+const { EventEmitter } = require('node:events');
+
+const PROTOCOL = 1;
+const MAX_BODY = 8 * 1024 * 1024;
+
+function sign(key, body) {
+  return crypto.createHmac('sha256', String(key)).update(body).digest('hex');
+}
+
+function signatureOk(key, body, sig) {
+  if (!sig || typeof sig !== 'string' || sig.length !== 64) return false;
+  const want = Buffer.from(sign(key, body), 'hex');
+  const got = Buffer.from(sig, 'hex');
+  return got.length === want.length && crypto.timingSafeEqual(got, want);
+}
+
+// A short public id for the event key, sent in announcements so stations of
+// other events ignore each other. It reveals nothing useful about the key.
+function keyId(key) {
+  return crypto.createHash('sha256').update('n4jhc:' + key).digest('hex').slice(0, 12);
+}
+
+function broadcastAddresses() {
+  const out = new Set(['255.255.255.255']);
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const a of list || []) {
+      if (a.family !== 'IPv4' || a.internal || !a.netmask) continue;
+      const ip = a.address.split('.').map(Number);
+      const mask = a.netmask.split('.').map(Number);
+      out.add(ip.map((o, i) => (o | (~mask[i] & 255))).join('.'));
+    }
+  }
+  return [...out];
+}
+
+function parseHostPort(text, defaultPort) {
+  const t = String(text || '').trim();
+  if (!t) return null;
+  const m = /^\[?([^\]]+?)\]?(?::(\d+))?$/.exec(t);
+  if (!m) return null;
+  return { address: m[1], port: m[2] ? Number(m[2]) : defaultPort };
+}
+
+class SyncNode extends EventEmitter {
+  // store: LogStore. getConfig(): { eventKey, manualPeers: [] }.
+  // stationInfo(): { name, operator, band, mode, role } for the network panel.
+  constructor({ store, getConfig, stationInfo, port = 47812, udpPort = 47811, pullEveryMs = 1500, announceEveryMs = 3000, discovery = true }) {
+    super();
+    this.store = store;
+    this.getConfig = getConfig;
+    this.stationInfo = stationInfo;
+    this.port = port;
+    this.udpPort = udpPort;
+    this.pullEveryMs = pullEveryMs;
+    this.announceEveryMs = announceEveryMs;
+    this.discovery = discovery;
+    this.peers = new Map(); // key "address:port" -> peer record
+    this.inFlight = new Set();
+    this.timers = [];
+    this.server = null;
+    this.udp = null;
+    this.stopped = true;
+  }
+
+  get stationId() {
+    return this.store.stationId;
+  }
+
+  key() {
+    return String(this.getConfig().eventKey || '');
+  }
+
+  info() {
+    return { id: this.stationId, port: this.port, clock: Date.now(), protocol: PROTOCOL, ...this.stationInfo() };
+  }
+
+  async start() {
+    this.stopped = false;
+    await this._startServer();
+    if (this.discovery) await this._startUdp();
+    this.timers.push(setInterval(() => this.pullAll(), this.pullEveryMs));
+    if (this.discovery) this.timers.push(setInterval(() => this._announce(), this.announceEveryMs));
+    this._announce();
+    this.pullAll();
+  }
+
+  async stop() {
+    this.stopped = true;
+    for (const t of this.timers) clearInterval(t);
+    this.timers = [];
+    if (this.udp) { try { this.udp.close(); } catch { /* closed */ } this.udp = null; }
+    if (this.server) {
+      await new Promise((r) => this.server.close(() => r()));
+      this.server.closeAllConnections?.();
+      this.server = null;
+    }
+  }
+
+  // Call after any local change so peers pull straight away.
+  poke() {
+    if (!this.udp || !this.key()) return;
+    this._sendUdp({ t: 'n4jhc-poke', v: PROTOCOL, k: keyId(this.key()), id: this.stationId, port: this.port });
+  }
+
+  // Peers as the network panel shows them.
+  peerList() {
+    const now = Date.now();
+    return [...this.peers.values()]
+      .filter((p) => p.id !== this.stationId)
+      .map((p) => ({
+        id: p.id, address: p.address, port: p.port, manual: Boolean(p.manual),
+        name: p.info?.name || '', operator: p.info?.operator || '', band: p.info?.band || '', mode: p.info?.mode || '',
+        role: p.info?.role || '', lastSeen: p.lastSeen || null, online: Boolean(p.lastSeen && now - p.lastSeen < 10000),
+        clockSkewMs: p.clockSkewMs ?? null, lastError: p.lastError || null,
+      }))
+      .sort((a, b) => (a.name || a.address).localeCompare(b.name || b.address));
+  }
+
+  // ---- server ------------------------------------------------------------
+  _startServer() {
+    return new Promise((resolve, reject) => {
+      this.server = http.createServer((req, res) => this._handle(req, res));
+      this.server.on('error', reject);
+      this.server.listen(this.port, () => {
+        this.port = this.server.address().port;
+        this.server.off('error', reject);
+        this.server.on('error', (err) => this.emit('error', err));
+        resolve();
+      });
+    });
+  }
+
+  _handle(req, res) {
+    if (req.method !== 'POST' || req.url !== '/n4jhc/sync') { res.writeHead(404).end(); return; }
+    const chunks = [];
+    let size = 0;
+    req.on('data', (c) => { size += c.length; if (size > MAX_BODY) req.destroy(); else chunks.push(c); });
+    req.on('end', () => {
+      const key = this.key();
+      const body = Buffer.concat(chunks).toString('utf8');
+      if (!key || !signatureOk(key, body, req.headers['x-n4jhc-sig'])) { res.writeHead(403).end(); return; }
+      let msg;
+      try { msg = JSON.parse(body); } catch { res.writeHead(400).end(); return; }
+      if (!msg.from || msg.from.id === this.stationId) { res.writeHead(400).end(); return; }
+
+      // The asker's shared settings ride along, so settings spread both ways.
+      this._applyShared(msg.shared);
+      const remoteAddr = (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+      this._sawPeer(remoteAddr, msg.from.port, msg.from);
+
+      const changes = this.store.changesSince(msg.vector || {}, 500);
+      const out = JSON.stringify({ from: this.info(), changes, more: changes.length >= 500, shared: this.store.sharedSnapshot() });
+      res.writeHead(200, { 'content-type': 'application/json', 'x-n4jhc-sig': sign(key, out) });
+      res.end(out);
+
+      // If the asker holds changes we lack, pull from it now.
+      const mine = this.store.syncVector();
+      const theirs = msg.vector || {};
+      if (Object.entries(theirs).some(([o, seq]) => (mine[o] || 0) < seq)) this._pullFrom(this._peerKey(remoteAddr, msg.from.port));
+    });
+  }
+
+  // ---- client ------------------------------------------------------------
+  pullAll() {
+    if (this.stopped || !this.key()) return;
+    for (const m of this.getConfig().manualPeers || []) {
+      const hp = parseHostPort(m, 47812);
+      if (hp) this._ensurePeer(hp.address, hp.port, { manual: true });
+    }
+    for (const k of this.peers.keys()) this._pullFrom(k);
+  }
+
+  async _pullFrom(peerKey) {
+    const peer = this.peers.get(peerKey);
+    if (!peer || this.inFlight.has(peerKey) || this.stopped) return;
+    this.inFlight.add(peerKey);
+    try {
+      for (let round = 0; round < 20; round++) {
+        const key = this.key();
+        const t0 = Date.now();
+        const body = JSON.stringify({ from: this.info(), vector: this.store.syncVector(), shared: this.store.sharedSnapshot() });
+        const res = await fetch(`http://${peer.address.includes(':') ? `[${peer.address}]` : peer.address}:${peer.port}/n4jhc/sync`, {
+          method: 'POST', body, headers: { 'content-type': 'application/json', 'x-n4jhc-sig': sign(key, body) },
+          signal: AbortSignal.timeout(4000),
+        });
+        const text = await res.text();
+        if (res.status === 403) throw new Error('Event key does not match');
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (!signatureOk(key, text, res.headers.get('x-n4jhc-sig'))) throw new Error('Bad signature from peer');
+        const msg = JSON.parse(text);
+        const t1 = Date.now();
+        if (msg.from?.id === this.stationId) { this.peers.delete(peerKey); return; } // talking to ourselves
+        peer.id = msg.from.id;
+        peer.info = msg.from;
+        peer.lastSeen = t1;
+        peer.lastError = null;
+        peer.clockSkewMs = Number(msg.from.clock) - (t0 + t1) / 2;
+        this._dedupePeers(peerKey, peer.id);
+        let applied = 0;
+        for (const c of msg.changes || []) if (this.store.applyChange(c)) applied++;
+        const sharedChanged = this._applyShared(msg.shared);
+        if (applied || sharedChanged) this.emit('changed', { applied, sharedChanged, from: peer.id });
+        if (!msg.more) break;
+      }
+    } catch (err) {
+      peer.lastError = err.name === 'TimeoutError' ? 'No answer' : (err.cause?.code || err.message);
+      // Forget discovered peers that have been silent for 2 minutes; keep manual ones.
+      if (!peer.manual && peer.lastSeen && Date.now() - peer.lastSeen > 120000) this.peers.delete(peerKey);
+    } finally {
+      this.inFlight.delete(peerKey);
+    }
+  }
+
+  _applyShared(shared) {
+    let changed = false;
+    for (const [name, rec] of Object.entries(shared || {})) if (this.store.applyShared(name, rec)) changed = true;
+    return changed;
+  }
+
+  // ---- peers -------------------------------------------------------------
+  _peerKey(address, port) {
+    return `${address}:${port}`;
+  }
+
+  _ensurePeer(address, port, extra = {}) {
+    const k = this._peerKey(address, port);
+    if (!this.peers.has(k)) this.peers.set(k, { address, port, ...extra });
+    else Object.assign(this.peers.get(k), extra);
+    return k;
+  }
+
+  _sawPeer(address, port, info) {
+    if (!address || !port) return;
+    const k = this._ensurePeer(address, port);
+    const p = this.peers.get(k);
+    p.id = info.id;
+    p.info = info;
+    p.lastSeen = Date.now();
+    this._dedupePeers(k, info.id);
+  }
+
+  // One station can show up under two addresses (wifi and ethernet). Keep the newest.
+  _dedupePeers(keepKey, id) {
+    for (const [k, p] of this.peers) if (k !== keepKey && p.id === id && !p.manual) this.peers.delete(k);
+  }
+
+  // ---- UDP discovery -----------------------------------------------------
+  _startUdp() {
+    return new Promise((resolve) => {
+      const sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+      sock.on('error', (err) => { this.emit('error', err); resolve(); });
+      sock.on('message', (buf, rinfo) => this._onUdp(buf, rinfo));
+      sock.bind(this.udpPort, () => {
+        try { sock.setBroadcast(true); } catch { /* not supported */ }
+        this.udp = sock;
+        resolve();
+      });
+    });
+  }
+
+  _sendUdp(obj) {
+    const buf = Buffer.from(JSON.stringify(obj));
+    for (const addr of broadcastAddresses()) {
+      this.udp.send(buf, this.udpPort, addr, () => {});
+    }
+  }
+
+  _announce() {
+    if (!this.udp || !this.key()) return;
+    this._sendUdp({ t: 'n4jhc', v: PROTOCOL, k: keyId(this.key()), id: this.stationId, port: this.port });
+  }
+
+  _onUdp(buf, rinfo) {
+    let msg;
+    try { msg = JSON.parse(buf.toString('utf8')); } catch { return; }
+    if (!msg || (msg.t !== 'n4jhc' && msg.t !== 'n4jhc-poke') || msg.id === this.stationId) return;
+    if (!this.key() || msg.k !== keyId(this.key())) return;
+    const k = this._ensurePeer(rinfo.address, Number(msg.port));
+    if (msg.t === 'n4jhc-poke' || !this.peers.get(k).lastSeen) this._pullFrom(k);
+  }
+}
+
+module.exports = { SyncNode, sign, keyId, parseHostPort, broadcastAddresses };

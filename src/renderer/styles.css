@@ -156,3 +156,17 @@ table.bandplan .no { color: var(--muted); text-decoration: line-through; }
 .topbar .meta { line-height: 1.2; }
 .topbar .meta .event { font-weight: 700; }
 .topbar .meta .station { font-size: 12px; color: var(--muted); }
+
+.form-grid .span2 { grid-column: span 2; }
+.form-grid input#dUrl, .form-grid input#nPeers, .form-grid input#nKey, .form-grid input#dSecret { text-transform: none; }
+.netbadge { font-size: 13px; font-weight: 600; padding: 4px 8px; border-radius: 6px; border: var(--border-w) solid var(--line); line-height: 1.2; }
+.netbadge.ok { border-color: var(--good); color: var(--good); }
+.netbadge.warn { border-color: var(--warn); color: var(--warn); }
+.netbadge.bad { border-color: var(--bad); color: var(--bad); }
+.warnbox { border: var(--border-w) solid var(--warn); background: var(--park-bg); color: var(--text); border-radius: 6px; padding: 6px 10px; margin-bottom: 6px; font-weight: 600; }
+table.peers { border-collapse: collapse; width: 100%; }
+table.peers th, table.peers td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line-soft); }
+table.peers td.mono { font-family: var(--mono); }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; background: var(--zero); }
+.dot.on { background: var(--good); }
+.dot.off { background: var(--bad); }

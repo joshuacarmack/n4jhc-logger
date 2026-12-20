@@ -14,7 +14,17 @@ Later phases add rig control, a WSJT-X/FT8 feed, general-purpose logging and a w
 
 ## Status
 
-Step 2 in progress: the single-station logger works (entry, dupes, call parking, scoring, sections grid, offline map, band/mode matrix, bonuses, ADIF and Cabrillo export, 10-minute ADIF backups). LAN sync and the dashboard uploader are step 3. See [docs/SPEC.md](docs/SPEC.md).
+Steps 1 to 3 are done: the logger works on one station, syncs across stations on the LAN, and uploads to the public dashboard. Step 4 (a Field Day rehearsal on real laptops and the installers) is next. See [docs/SPEC.md](docs/SPEC.md).
+
+## Multi-station setup
+
+1. On every station, open Setup and enter the same **event key** (any phrase). Stations then find each other on the wifi by UDP broadcast and sync on their own. If the wifi blocks broadcast, list the other stations' IP addresses under Manual peers.
+2. On one station, set the event details, operators, settings password and the dashboard Worker URL and ingest secret. These are shared settings, so they reach every station.
+3. The Network tab shows each station, its operator, band and mode, and when it was last heard. It warns when two stations sit on the same band and mode, or a station's clock is more than 60 seconds off. It also shows the dashboard upload status.
+
+The first time the app starts on Windows, the firewall asks whether to allow it on the network: allow **Private networks**. Sync uses TCP port 47812 and UDP port 47811.
+
+Every station keeps the whole log, so any station can be unplugged: the others carry on, and it catches up when it comes back. Every station with internet uploads to the dashboard, and the Worker keeps one copy of each QSO.
 
 ## Running it
 
