@@ -154,9 +154,13 @@ test('listener reports a port already in use', async () => {
   const blocker = dgram.createSocket('udp4');
   await new Promise((r) => blocker.bind(port, r));
   const l = new W.WsjtxListener({ port });
-  const ok = await l.start();
-  // Some systems let a reuseAddr socket share the port; either way it must not throw.
-  if (!ok) assert.match(l.state.error, /in use/);
-  l.stop();
-  blocker.close();
+  try {
+    const ok = await l.start();
+    // Some systems let a reuseAddr socket share the port; either way it must not throw.
+    // (Windows refuses with EACCES rather than EADDRINUSE.)
+    if (!ok) assert.match(l.state.error, /in use/);
+  } finally {
+    l.stop();
+    blocker.close();
+  }
 });

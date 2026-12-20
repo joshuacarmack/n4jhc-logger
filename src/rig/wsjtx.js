@@ -254,7 +254,7 @@ class WsjtxListener extends EventEmitter {
       this.socket = s;
       s.on('message', (buf) => this._onMessage(buf));
       s.on('error', (err) => {
-        this.state = { ...this.state, listening: false, error: err.code === 'EADDRINUSE' ? `UDP port ${this.port} is in use by another program` : err.message };
+        this.state = { ...this.state, listening: false, error: (err.code === 'EADDRINUSE' || err.code === 'EACCES') ? `UDP port ${this.port} is in use by another program` : err.message };
         this.emit('state');
         try { s.close(); } catch { /* already closed */ }
         if (this.socket === s) this.socket = null;

@@ -8,7 +8,7 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "test": "node --test --no-warnings=ExperimentalWarning \"test/**/*.test.js\"",
+    "test": "node --test --test-timeout=60000 --no-warnings=ExperimentalWarning \"test/**/*.test.js\"",
     "build:win": "electron-builder --win",
     "build:mac": "electron-builder --mac",
     "build:map": "node scripts/build-section-map.js"
