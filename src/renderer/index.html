@@ -165,6 +165,18 @@
           <p><input id="unlockPw" type="password" autocomplete="off"> <button id="btnUnlock" class="primary">Unlock</button></p>
           <p id="unlockMsg" class="status bad"></p>
         </div>
+        <h3>Radio (this station)</h3>
+        <p class="muted small">Anyone can set up this station's radio; it doesn't need the settings password.</p>
+        <p class="muted">Icom IC-7300 over its USB cable. On the radio: Menu › Set › Connectors › CI-V: CI-V USB Port <b>Unlink from [REMOTE]</b>, CI-V USB Baud Rate <b>19200</b>, CI-V Address <b>94h</b>. For CW, turn BK-IN on (semi or full).</p>
+        <p><label class="inline"><input type="checkbox" id="rEnabled"> Use a radio at this station</label>
+          <label class="inline"><input type="checkbox" id="rFollow"> Band, mode and kHz follow the radio</label></p>
+        <div class="form-grid">
+          <label>Port<select id="rPort"></select></label>
+          <label>Baud<select id="rBaud"><option>4800</option><option>9600</option><option>19200</option><option>38400</option><option>57600</option><option>115200</option></select></label>
+          <label>CI-V address (hex)<input id="rAddress" placeholder="94"></label>
+          <label>Keyer WPM<input id="rWpm" type="number" min="6" max="48"></label>
+        </div>
+        <p><button id="btnRigPorts">Refresh ports</button> <span id="rigSetupState" class="muted"></span></p>
         <div id="setupBody">
         <h3>Event (shared by every station)</h3>
         <p><label class="inline">Contest <select id="sEventType"></select></label> <span id="eventCounts" class="muted"></span></p>
@@ -199,17 +211,6 @@
           <label class="span2">Worker URL<input id="dUrl" placeholder="https://w4trc-fieldday.example.workers.dev"></label>
           <label>Ingest secret<input id="dSecret" type="password" autocomplete="off"></label>
         </div>
-        <h3>Radio (this station)</h3>
-        <p class="muted">Icom IC-7300 over its USB cable. On the radio: Menu › Set › Connectors › CI-V: CI-V USB Port <b>Unlink from [REMOTE]</b>, CI-V USB Baud Rate <b>19200</b>, CI-V Address <b>94h</b>. For CW, turn BK-IN on (semi or full).</p>
-        <p><label class="inline"><input type="checkbox" id="rEnabled"> Use a radio at this station</label>
-          <label class="inline"><input type="checkbox" id="rFollow"> Band, mode and kHz follow the radio</label></p>
-        <div class="form-grid">
-          <label>Port<select id="rPort"></select></label>
-          <label>Baud<select id="rBaud"><option>4800</option><option>9600</option><option>19200</option><option>38400</option><option>57600</option><option>115200</option></select></label>
-          <label>CI-V address (hex)<input id="rAddress" placeholder="94"></label>
-          <label>Keyer WPM<input id="rWpm" type="number" min="6" max="48"></label>
-        </div>
-        <p><button id="btnRigPorts">Refresh ports</button> <span id="rigSetupState" class="muted"></span></p>
         <h3 id="macroHead">Messages F1–F8 (shared)</h3>
         <p class="muted">In CW the logger keys the text through the radio's keyer. In phone it plays the radio's voice memory with the same number (record T1–T8 on the radio: MENU › VOICE, in SSB mode). Fill-ins: <span class="mono">{MYCALL} {MYCLASS} {MYSECT} {CALL} {OP}</span>.</p>
         <table class="macro-edit"><thead><tr><th>Key</th><th>Label</th><th>CW text</th><th>Voice memory</th></tr></thead><tbody id="macroEdit"></tbody></table>

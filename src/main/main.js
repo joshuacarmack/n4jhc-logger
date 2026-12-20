@@ -522,8 +522,8 @@ function registerIpc() {
     return networkState();
   });
   handle('rig:ports', async () => { const ports = await listPorts(); if (process.env.N4JHC_FAKE_RIG) ports.push({ path: 'FAKE', label: 'FAKE · pretend IC-7300' }); return ports; });
+  // Each station's own radio: operators set it up without the settings password.
   handle('settings:rig', async (patch) => {
-    requireUnlocked();
     const next = { ...rigConfig() };
     for (const k of ['enabled', 'port', 'baud', 'address', 'wpm', 'follow']) if (patch[k] !== undefined) next[k] = patch[k];
     store.setMeta('rig', next);
