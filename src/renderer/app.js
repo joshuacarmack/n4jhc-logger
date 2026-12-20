@@ -66,7 +66,8 @@ function renderHeader() {
   const { event, station, stats } = S.state;
   $('eventSummary').textContent = `${event.call || '—'} ${event.class} ${event.section}` + (event.gotaCall ? ` · GOTA ${event.gotaCall}` : '');
   const role = station.role === 'gota' ? 'GOTA' : station.role === 'vhf' ? 'Free VHF' : 'Main';
-  $('stationSummary').textContent = `${station.name || 'Unnamed station'} · ${role} · Op ${station.operator || '—'}`;
+  $('stationSummary').textContent = `${station.name || 'Unnamed station'} · ${role}`;
+  renderOperator();
   const sc = stats.score;
   $('scoreSummary').innerHTML = `QSOs <b>${sc.qsos}</b> · Score <b>${sc.total}</b> · Rate ${stats.rate.last60}/h · Secs ${stats.sectionsWorked.length}`;
 }
@@ -150,7 +151,19 @@ function renderSetup() {
   const set = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v ?? ''; };
   set('sCall', event.call); set('sGota', event.gotaCall); set('sClass', event.class);
   set('sSection', event.section); set('sPower', event.power); set('sClub', event.club);
-  set('sStationName', station.name); set('sRole', station.role); set('sOperator', station.operator);
+  set('sStationName', station.name); set('sRole', station.role);
+  const { auth } = S.state;
+  const locked = auth.hasPassword && !auth.unlocked;
+  $('setupLock').classList.toggle('hidden', !locked);
+  $('setupBody').classList.toggle('hidden', locked);
+  $('pwState').textContent = auth.hasPassword
+    ? 'A settings password is set. Setup locks again 15 minutes after the last change.'
+    : 'No password yet: anyone can change setup. Set one before Field Day.';
+  $('btnClearPw').classList.toggle('hidden', !auth.hasPassword);
+  $('btnLockNow').classList.toggle('hidden', !auth.hasPassword);
+  $('opAdmin').innerHTML = S.state.operators.map((o) =>
+    `<span class="chip">${esc(o.call)}${o.name ? ` ${esc(o.name)}` : ''} (${esc(S.static.licenseNames[o.license] || '?')})<button data-rmop="${esc(o.call)}" title="Remove">✕</button></span>`).join('')
+    || '<span class="muted">No operators yet. Add them from the operator menu in the top bar.</span>';
   $('backupDir').textContent = S.state.backupDir;
   const lb = S.state.lastBackup;
   $('lastBackup').textContent = !lb ? 'No backup yet this session.' : lb.error ? `Last backup failed: ${lb.error}` : `Last backup ${new Date(lb.at).toLocaleTimeString()} → ${lb.file}`;
@@ -179,7 +192,7 @@ function applyTheme(theme) {
   const t = theme === 'dark' ? 'dark' : 'light';
   if (document.documentElement.dataset.theme !== t) {
     document.documentElement.dataset.theme = t;
-    $('btnTheme').textContent = t === 'dark' ? 'Day mode' : 'Night mode';
+    $('btnTheme').textContent = t === 'dark' ? 'Day' : 'Night';
     renderMap();
   }
 }
@@ -206,6 +219,88 @@ async function initMap() {
   S.map.fitBounds([[24, -126], [58, -58]]);
 }
 
+// ---- operator ------------------------------------------------------------
+function currentOperator() {
+  return S.state.operators.find((o) => o.call === S.state.station.operator) || null;
+}
+
+function renderOperator() {
+  const call = S.state.station.operator;
+  const op = currentOperator();
+  $('opCall').textContent = call || 'Pick operator';
+  $('opInfo').textContent = op ? [op.name, S.static.licenseNames[op.license]].filter(Boolean).join(' · ') : '';
+  $('btnOperator').classList.toggle('none', !call);
+  $('opList').innerHTML = S.state.operators.map((o, i) => `
+    <button data-op="${esc(o.call)}" class="${o.call === call ? 'current' : ''}">
+      <span class="num">${i < 9 ? i + 1 : ''}</span>${esc(o.call)} <span>${esc(o.name)}</span>
+      <span class="lic">${esc(S.static.licenseNames[o.license] || '')}</span></button>`).join('')
+    || '<span class="muted">No operators yet. Add one below.</span>';
+}
+
+function toggleOpMenu(open = $('opMenu').classList.contains('hidden')) {
+  $('opMenu').classList.toggle('hidden', !open);
+  if (open) {
+    const cur = $('opList').querySelector('.current') || $('opList').querySelector('button');
+    (cur || $('opNewCall')).focus();
+  }
+}
+
+async function pickOperator(callsign) {
+  await call(api.setStation({ operator: callsign }));
+  toggleOpMenu(false);
+  await refresh();
+  setStatus(`Operator is now ${callsign}`, 'good');
+  checkFreq();
+  F.call.focus();
+}
+
+// ---- clock ---------------------------------------------------------------
+function tickClock() {
+  const d = new Date();
+  $('clockUtc').textContent = d.toISOString().slice(11, 19) + 'z';
+  $('clockLocal').textContent = `${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} local · ${d.toISOString().slice(0, 10)} UTC`;
+}
+
+// ---- frequency and band plan --------------------------------------------
+async function checkFreq() {
+  const khz = F.freq.value.trim();
+  if (!khz) { $('freqStatus').textContent = ''; renderBandPlan(); return; }
+  const res = await call(api.checkFreq(Number(khz), F.band.value, modeGroup(F.mode.value)));
+  if (res.band && res.band !== F.band.value) {
+    // Typing a frequency picks its band.
+    F.band.value = res.band;
+    if (!S.editing) await call(api.setStation({ band: res.band }));
+    return checkFreq();
+  }
+  const p = res.problems;
+  $('freqStatus').textContent = p.map((x) => x.text).join(' · ');
+  $('freqStatus').className = 'status ' + (p.some((x) => x.level === 'error') ? 'bad' : 'warn');
+  renderBandPlan();
+}
+
+function renderBandPlan() {
+  const band = S.bpBand || F.band.value;
+  $('bpBands').innerHTML = S.static.bands.map((b) => `<button data-bp="${b.id}" class="${b.id === band ? 'active' : ''}">${b.id}</button>`).join('');
+  const segs = S.static.bandPlan[band] || [];
+  const khz = Number(F.freq.value) || null;
+  const lic = currentOperator()?.license;
+  const names = S.static.licenseNames;
+  const mhz = (k) => (k / 1000).toFixed(k % 1000 ? 3 : 1);
+  const rows = segs.map((sg) => {
+    const here = khz && khz >= sg.lo && khz < sg.hi;
+    const who = ['E', 'A', 'G', 'T'].map((c) => {
+      const has = sg.classes.includes(c) || (sg.cwOnly || '').includes(c);
+      const label = names[c] + ((sg.cwOnly || '').includes(c) && !sg.classes.includes(c) ? ' (CW)' : '');
+      return `<span class="${has ? '' : 'no'}">${label}</span>`;
+    }).join(' ');
+    const mine = lic ? (sg.classes.includes(lic) || (sg.cwOnly || '').includes(lic) ? 'Yes' + ((sg.cwOnly || '').includes(lic) && !sg.classes.includes(lic) ? ', CW only' : '') : 'No') : '';
+    return `<tr class="${here ? 'here' : ''}"><td class="mono">${mhz(sg.lo)} – ${mhz(sg.hi)}</td><td>${esc(sg.use)}</td><td>${who}</td>${lic ? `<td>${mine}</td>` : ''}</tr>`;
+  }).join('');
+  const common = (S.static.common[band] || []).map((c) => `<span class="chip">${(c.khz / 1000).toFixed(3)} ${esc(c.label)}</span>`).join(' ');
+  $('bandPlan').innerHTML = `<table class="bandplan"><thead><tr><th>MHz</th><th>Use</th><th>Who</th>${lic ? `<th>${esc(currentOperator().call)}</th>` : ''}</tr></thead><tbody>${rows}</tbody></table>`
+    + (common ? `<h3>Common frequencies</h3><div class="chips">${common}</div>` : '');
+}
+
 function renderAll(flash) {
   renderHeader();
   renderParked();
@@ -215,6 +310,7 @@ function renderAll(flash) {
   renderScore();
   renderSetup();
   renderMap();
+  renderBandPlan();
 }
 
 async function refresh(flash) {
@@ -229,7 +325,7 @@ async function refresh(flash) {
 
 // ---- entry --------------------------------------------------------------
 function clearEntry() {
-  F.call.value = ''; F.cls.value = ''; F.section.value = ''; F.freq.value = '';
+  F.call.value = ''; F.cls.value = ''; F.section.value = '';
   for (const el of [F.call, F.cls, F.section]) el.classList.remove('field-error', 'dupe');
   $('partials').innerHTML = ''; $('sectionHints').innerHTML = '';
   if (S.editing) {
@@ -350,13 +446,16 @@ function wire() {
     scheduleCheck();
   });
   F.section.addEventListener('input', renderSectionHints);
+  let freqTimer;
+  F.freq.addEventListener('input', () => { clearTimeout(freqTimer); freqTimer = setTimeout(() => checkFreq().catch(() => {}), 250); });
   F.band.addEventListener('change', async () => {
     if (!S.editing) await call(api.setStation({ band: F.band.value }));
-    scheduleCheck(); await refresh();
+    S.bpBand = null;
+    scheduleCheck(); await refresh(); checkFreq();
   });
   F.mode.addEventListener('change', async () => {
     if (!S.editing) await call(api.setStation({ mode: F.mode.value }));
-    scheduleCheck(); await refresh();
+    scheduleCheck(); await refresh(); checkFreq();
   });
   $('btnLog').addEventListener('click', submit);
   $('btnCancelEdit').addEventListener('click', () => { clearEntry(); setStatus(''); });
@@ -368,6 +467,17 @@ function wire() {
   document.addEventListener('keydown', (e) => {
     const inEntry = $('entry').contains(document.activeElement);
     if (e.key === 'F12') { e.preventDefault(); parkCurrent(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') { e.preventDefault(); toggleOpMenu(); return; }
+    if (!$('opMenu').classList.contains('hidden')) {
+      if (e.key === 'Escape') { e.preventDefault(); toggleOpMenu(false); F.call.focus(); return; }
+      if (/^[1-9]$/.test(e.key) && !['INPUT', 'SELECT'].includes(document.activeElement.tagName)) {
+        const op = S.state.operators[Number(e.key) - 1];
+        if (op) { e.preventDefault(); pickOperator(op.call); }
+        return;
+      }
+      if (e.key === 'Enter' && document.activeElement.closest('.op-add')) { e.preventDefault(); $('btnOpAdd').click(); }
+      return;
+    }
     if (e.altKey && /^Digit[1-9]$/.test(e.code)) { e.preventDefault(); recallParked(Number(e.code.slice(5))); return; }
     if (e.key === 'Escape') { e.preventDefault(); clearEntry(); setStatus(''); return; }
     if (e.key === 'Enter' && inEntry && document.activeElement.tagName !== 'BUTTON') { e.preventDefault(); submit(); }
@@ -412,17 +522,51 @@ function wire() {
   });
   $('neededOnly').addEventListener('change', () => renderSections());
 
-  const ev = (id, key, upper = true) => $(id).addEventListener('change', async () => {
+  const guarded = (fn) => async (...a) => { try { await fn(...a); } catch (err) { setStatus(err.message, 'bad'); await refresh(); } };
+  const ev = (id, key, upper = true) => $(id).addEventListener('change', guarded(async () => {
     const v = upper ? $(id).value.trim().toUpperCase() : $(id).value.trim();
     await call(api.setEvent({ [key]: v })); await refresh();
-  });
+  }));
   ev('sCall', 'call'); ev('sGota', 'gotaCall'); ev('sClass', 'class'); ev('sSection', 'section');
   ev('sPower', 'power', false); ev('sClub', 'club', false);
-  const st = (id, key, upper = true) => $(id).addEventListener('change', async () => {
+  const st = (id, key, upper = true) => $(id).addEventListener('change', guarded(async () => {
     const v = upper ? $(id).value.trim().toUpperCase() : $(id).value.trim();
     await call(api.setStation({ [key]: v })); await refresh();
+  }));
+  st('sStationName', 'name', false); st('sRole', 'role', false);
+
+  $('btnOperator').addEventListener('click', () => toggleOpMenu());
+  $('opList').addEventListener('click', (e) => { const b = e.target.closest('[data-op]'); if (b) pickOperator(b.dataset.op); });
+  $('btnOpAdd').addEventListener('click', guarded(async () => {
+    const callsign = $('opNewCall').value.trim().toUpperCase();
+    await call(api.addOperator({ call: callsign, name: $('opNewName').value, license: $('opNewLicense').value }));
+    $('opNewCall').value = ''; $('opNewName').value = '';
+    await pickOperator(callsign);
+  }));
+  document.addEventListener('mousedown', (e) => { if (!e.target.closest('.op-wrap')) toggleOpMenu(false); });
+  $('opAdmin').addEventListener('click', guarded(async (e) => {
+    const b = e.target.closest('[data-rmop]');
+    if (b && window.confirm(`Remove operator ${b.dataset.rmop}?`)) { await call(api.removeOperator(b.dataset.rmop)); await refresh(); }
+  }));
+
+  const unlock = guarded(async () => {
+    try {
+      await call(api.unlock($('unlockPw').value));
+      $('unlockPw').value = ''; $('unlockMsg').textContent = '';
+    } catch (err) { $('unlockMsg').textContent = err.message; }
+    await refresh();
   });
-  st('sStationName', 'name', false); st('sRole', 'role', false); st('sOperator', 'operator');
+  $('btnUnlock').addEventListener('click', unlock);
+  $('unlockPw').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); unlock(); } });
+  $('btnSetPw').addEventListener('click', guarded(async () => {
+    await call(api.setPassword($('newPw').value)); $('newPw').value = '';
+    setStatus('Settings password saved', 'good'); await refresh();
+  }));
+  $('btnClearPw').addEventListener('click', guarded(async () => {
+    if (window.confirm('Remove the settings password?')) { await call(api.setPassword('')); await refresh(); }
+  }));
+  $('btnLockNow').addEventListener('click', guarded(async () => { await call(api.lock()); await refresh(); }));
+  $('bpBands').addEventListener('click', (e) => { const b = e.target.closest('[data-bp]'); if (b) { S.bpBand = b.dataset.bp; renderBandPlan(); } });
 
   $('btnTheme').addEventListener('click', async () => {
     const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
@@ -431,7 +575,7 @@ function wire() {
     F.call.focus();
   });
 
-  $('btnBackupDir').addEventListener('click', async () => { await call(api.chooseBackupDir()); await refresh(); });
+  $('btnBackupDir').addEventListener('click', guarded(async () => { await call(api.chooseBackupDir()); await refresh(); }));
   $('btnBackupNow').addEventListener('click', async () => { await call(api.backupNow()); await refresh(); });
   $('btnAdif').addEventListener('click', async () => {
     const f = await call(api.exportAdif()); if (f) setStatus(`ADIF saved to ${f}`, 'good');
@@ -463,7 +607,9 @@ async function init() {
   buildStaticUi();
   wire();
   await refresh();
-  setInterval(() => refresh().catch(() => {}), 30000); // rates and parked ages
+  setInterval(() => refresh().catch(() => {}), 30000); // rates, parked ages, lock expiry
+  tickClock();
+  setInterval(tickClock, 1000);
   F.call.focus();
 }
 

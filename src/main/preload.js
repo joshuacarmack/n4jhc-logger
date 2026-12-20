@@ -22,4 +22,10 @@ contextBridge.exposeInMainWorld('logger', {
   exportAdif: call('export:adif'),
   exportCabrillo: call('export:cabrillo'),
   getGeo: call('geo:get'),
+  unlock: call('auth:unlock'),
+  lock: call('auth:lock'),
+  setPassword: call('auth:set'),
+  addOperator: call('ops:add'),
+  removeOperator: call('ops:remove'),
+  checkFreq: call('freq:check'),
 });

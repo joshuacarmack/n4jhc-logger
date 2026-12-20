@@ -40,6 +40,10 @@ The log is a SQLite file in the app's data folder (`%APPDATA%\n4jhc-logger` on W
 | `//` or F12 | Park the call being typed |
 | Alt+1 to Alt+9 | Recall a parked call (what you were typing gets parked) |
 | Click a log row | Edit that QSO |
+| Ctrl+O (Cmd+O on Mac) | Operator menu; then 1 to 9 picks an operator, Esc closes |
+| Type a frequency in kHz | Picks the band and warns if the frequency is outside the operator's privileges or the mode's segment |
+
+Setup can be locked with a simple settings password (Setup tab). Operator, band, mode and day/night theme stay open to everyone; event and station setup, backups and removing operators need the password. It relocks 15 minutes after the last change.
 
 ## Code layout
 

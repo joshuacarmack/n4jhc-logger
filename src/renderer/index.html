@@ -10,10 +10,22 @@
 <body>
   <header class="topbar">
     <div class="brand">N4JHC Logger</div>
-    <div class="event" id="eventSummary"></div>
-    <div class="station" id="stationSummary"></div>
+    <div class="meta"><div class="event" id="eventSummary"></div><div class="station" id="stationSummary"></div></div>
+    <div class="op-wrap">
+      <button id="btnOperator" class="op-button" title="Change operator (Ctrl+O)"><span class="op-label">OP</span> <span id="opCall">—</span> <span id="opInfo" class="op-info"></span> ▾</button>
+      <div id="opMenu" class="op-menu hidden">
+        <div id="opList" class="op-list"></div>
+        <div class="op-add">
+          <input id="opNewCall" placeholder="Call" spellcheck="false">
+          <input id="opNewName" placeholder="Name">
+          <select id="opNewLicense"><option value="E">Extra</option><option value="A">Advanced</option><option value="G" selected>General</option><option value="T">Technician</option></select>
+          <button id="btnOpAdd">Add</button>
+        </div>
+      </div>
+    </div>
+    <div class="clock"><div id="clockUtc" class="utc"></div><div id="clockLocal" class="local"></div></div>
     <div class="score" id="scoreSummary"></div>
-    <button id="btnTheme" class="theme-toggle" title="Switch between the high-contrast day theme and the dim night theme">Night mode</button>
+    <button id="btnTheme" class="theme-toggle" title="Switch between the high-contrast day theme and the dim night theme">Night</button>
   </header>
 
   <section class="entry" id="entry">
@@ -29,6 +41,7 @@
     </div>
     <div class="entry-info">
       <div id="status" class="status"></div>
+      <div id="freqStatus" class="status warn"></div>
       <div id="sectionHints" class="hints"></div>
       <div id="partials" class="hints"></div>
     </div>
@@ -55,6 +68,7 @@
         <button data-tab="sections" class="active">Sections</button>
         <button data-tab="map">Map</button>
         <button data-tab="bands">Bands</button>
+        <button data-tab="bandplan">Band plan</button>
         <button data-tab="score">Score &amp; bonus</button>
         <button data-tab="setup">Setup</button>
       </nav>
@@ -76,6 +90,12 @@
         <div id="operators" class="chips"></div>
       </div>
 
+      <div class="tab hidden" id="tab-bandplan">
+        <div id="bpBands" class="bp-bands"></div>
+        <div id="bandPlan"></div>
+        <p class="muted small">US privileges from FCC Part 97. Lower-class operators may use a higher-class control operator's privileges while that person is present, so the logger warns but never blocks.</p>
+      </div>
+
       <div class="tab hidden" id="tab-score">
         <div id="scoreDetail" class="score-detail"></div>
         <h3>Bonus points</h3>
@@ -83,6 +103,13 @@
       </div>
 
       <div class="tab hidden" id="tab-setup">
+        <div id="setupLock" class="lock hidden">
+          <h3>Settings are locked</h3>
+          <p>Enter the settings password to change event and station setup.</p>
+          <p><input id="unlockPw" type="password" autocomplete="off"> <button id="btnUnlock" class="primary">Unlock</button></p>
+          <p id="unlockMsg" class="status bad"></p>
+        </div>
+        <div id="setupBody">
         <h3>Event (shared by every station)</h3>
         <div class="form-grid">
           <label>Club call<input id="sCall"></label>
@@ -96,13 +123,19 @@
         <div class="form-grid">
           <label>Station name<input id="sStationName" placeholder="20m phone"></label>
           <label>Role<select id="sRole"><option value="main">Main</option><option value="gota">GOTA</option><option value="vhf">Free VHF</option></select></label>
-          <label>Operator<input id="sOperator" placeholder="Your call"></label>
         </div>
+        <h3>Operators</h3>
+        <p class="muted">Pick the operator from the top bar (Ctrl+O). License class drives the band plan warnings.</p>
+        <div id="opAdmin" class="op-admin"></div>
+        <h3>Settings password</h3>
+        <p id="pwState" class="muted"></p>
+        <p><input id="newPw" type="password" autocomplete="new-password" placeholder="New password"> <button id="btnSetPw">Set password</button> <button id="btnClearPw">Remove password</button> <button id="btnLockNow">Lock now</button></p>
         <h3>Backups and export</h3>
         <p class="muted">Every 10 minutes this station writes an ADIF copy of the whole log to the backup folder.</p>
         <p>Folder: <span id="backupDir" class="mono"></span> <button id="btnBackupDir">Change…</button> <button id="btnBackupNow">Back up now</button></p>
         <p id="lastBackup" class="muted"></p>
         <p><button id="btnAdif">Export ADIF…</button> <button id="btnCabrillo">Export Cabrillo…</button></p>
+        </div>
       </div>
     </section>
   </main>

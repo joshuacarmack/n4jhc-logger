@@ -10,13 +10,20 @@ const { toCabrillo } = require('../core/cabrillo');
 const { rulesFor, DEFAULT_YEAR } = require('../core/rules');
 const { BANDS, MODES } = require('../core/bands');
 const { DIVISIONS, SHAPE_SECTIONS, suggestSections } = require('../core/sections');
+const { BAND_PLAN, COMMON, LICENSE_NAMES, checkFrequency } = require('../core/bandplan');
+const { normalizeCall, looksLikeCall } = require('../core/callsign');
+const crypto = require('node:crypto');
 
 const BACKUP_EVERY_MS = 10 * 60 * 1000;
+const UNLOCK_MS = 15 * 60 * 1000;
+// Station settings any operator may change without the settings password.
+const OPEN_STATION_KEYS = new Set(['operator', 'band', 'mode', 'theme']);
 const ROOT = path.join(__dirname, '..', '..');
 
 let store;
 let win;
 let backupTimer;
+let unlockedUntil = 0;
 
 const DEFAULT_EVENT = { year: DEFAULT_YEAR, call: 'W4TRC', gotaCall: '', class: '1A', section: 'TN', power: 'low', club: '' };
 const DEFAULT_STATION = { name: '', role: 'main', operator: '', band: '20m', mode: 'SSB', theme: 'light' };
@@ -33,6 +40,35 @@ function claims() {
   return store.getMeta('bonuses', {});
 }
 
+// Operators known to this event: call, name and license class (E, A, G or T).
+function operators() {
+  return store.getMeta('operators', []);
+}
+
+// ---- settings password ---------------------------------------------------
+// A simple shared password keeps casual hands out of event and station setup.
+// It is stored as a salted scrypt hash, never as the password itself.
+function hashPassword(pw, salt = crypto.randomBytes(16).toString('hex')) {
+  return { salt, hash: crypto.scryptSync(String(pw), salt, 32).toString('hex') };
+}
+
+function passwordMatches(pw) {
+  const rec = store.getMeta('settings_password', null);
+  if (!rec) return true;
+  const { hash } = hashPassword(pw, rec.salt);
+  return crypto.timingSafeEqual(Buffer.from(hash, 'hex'), Buffer.from(rec.hash, 'hex'));
+}
+
+function authStatus() {
+  const hasPassword = Boolean(store.getMeta('settings_password', null));
+  return { hasPassword, unlocked: !hasPassword || Date.now() < unlockedUntil, until: hasPassword ? unlockedUntil : null };
+}
+
+function requireUnlocked() {
+  if (!authStatus().unlocked) throw new Error('Settings are locked. Enter the settings password first.');
+  unlockedUntil = Date.now() + UNLOCK_MS; // activity keeps it open
+}
+
 function backupDir() {
   return store.getMeta('backup_dir', path.join(app.getPath('documents'), 'N4JHC Logger Backups'));
 }
@@ -47,6 +83,8 @@ function state() {
     backupDir: backupDir(),
     lastBackup: store.getMeta('last_backup', null),
     parked: store.listParked(),
+    operators: operators(),
+    auth: authStatus(),
     recent: store.recent(100),
     stats: buildStats(store.allQsos(), ev, claims()),
   };
@@ -54,7 +92,7 @@ function state() {
 
 function staticData() {
   const rules = rulesFor(event().year);
-  return { bands: BANDS, modes: MODES, divisions: DIVISIONS, shapeSections: SHAPE_SECTIONS, power: rules.power, bonuses: rules.bonuses };
+  return { bands: BANDS, modes: MODES, divisions: DIVISIONS, shapeSections: SHAPE_SECTIONS, power: rules.power, bonuses: rules.bonuses, bandPlan: BAND_PLAN, common: COMMON, licenseNames: LICENSE_NAMES };
 }
 
 // Wrap a handler so validation errors reach the UI as data, not exceptions.
@@ -106,8 +144,49 @@ function registerIpc() {
   handle('park:add', (call) => store.park(call));
   handle('park:take', (slot) => store.unpark(slot));
 
-  handle('settings:event', (patch) => { store.setMeta('event', { ...event(), ...patch }); return event(); });
-  handle('settings:station', (patch) => { store.setMeta('station', { ...station(), ...patch }); return station(); });
+  handle('settings:event', (patch) => { requireUnlocked(); store.setMeta('event', { ...event(), ...patch }); return event(); });
+  handle('settings:station', (patch) => {
+    if (Object.keys(patch).some((k) => !OPEN_STATION_KEYS.has(k))) requireUnlocked();
+    store.setMeta('station', { ...station(), ...patch });
+    return station();
+  });
+
+  handle('auth:unlock', (pw) => {
+    if (!passwordMatches(pw)) throw new Error('Wrong password');
+    unlockedUntil = Date.now() + UNLOCK_MS;
+    return authStatus();
+  });
+  handle('auth:lock', () => { unlockedUntil = 0; return authStatus(); });
+  handle('auth:set', (pw) => {
+    requireUnlocked();
+    const p = String(pw || '');
+    if (!p) { store.setMeta('settings_password', null); return authStatus(); }
+    if (p.length < 4) throw new Error('Use at least 4 characters');
+    store.setMeta('settings_password', hashPassword(p));
+    unlockedUntil = Date.now() + UNLOCK_MS;
+    return authStatus();
+  });
+
+  handle('ops:add', (op) => {
+    const call = normalizeCall(op && op.call);
+    if (!looksLikeCall(call)) throw new Error('Operator callsign looks wrong');
+    const license = ['E', 'A', 'G', 'T'].includes(op.license) ? op.license : '';
+    const list = operators().filter((o) => o.call !== call);
+    list.push({ call, name: String(op.name || '').trim(), license });
+    list.sort((a, b) => a.call.localeCompare(b.call));
+    store.setMeta('operators', list);
+    return list;
+  });
+  handle('ops:remove', (callsign) => {
+    requireUnlocked();
+    const list = operators().filter((o) => o.call !== normalizeCall(callsign));
+    store.setMeta('operators', list);
+    return list;
+  });
+  handle('freq:check', (khz, band, modeGroup) => {
+    const op = operators().find((o) => o.call === station().operator);
+    return checkFrequency(khz, { band, modeGroup, license: op ? op.license : undefined });
+  });
   handle('bonus:set', (id, value) => {
     const c = claims();
     if (!value) delete c[id];
@@ -117,6 +196,7 @@ function registerIpc() {
   });
 
   handle('backup:choose', async () => {
+    requireUnlocked();
     const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], defaultPath: backupDir() });
     if (r.canceled || !r.filePaths[0]) return backupDir();
     store.setMeta('backup_dir', r.filePaths[0]);

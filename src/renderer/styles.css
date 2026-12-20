@@ -121,3 +121,38 @@ table.matrix tr.total td { font-weight: 700; }
 #fCall.dupe { background: #ffe4e6; }
 :root[data-theme="dark"] #fCall.dupe { background: var(--input-bg); }
 .theme-toggle { margin-left: 8px; }
+
+.small { font-size: 12px; }
+.clock { text-align: right; font-family: var(--mono); line-height: 1.1; }
+.clock .utc { font-size: 22px; font-weight: 700; }
+.clock .local { font-size: 12px; color: var(--muted); }
+.op-wrap { position: relative; }
+.op-button { font-size: 20px; font-weight: 700; font-family: var(--mono); padding: 4px 12px; border-width: 2px; border-color: var(--accent); }
+.op-button .op-label { font-size: 12px; color: var(--muted); font-weight: 600; }
+.op-button .op-info { font-size: 12px; color: var(--muted); font-weight: 400; font-family: system-ui, sans-serif; }
+.op-button.none { border-color: var(--bad); color: var(--bad); }
+.op-menu { position: absolute; top: 100%; left: 0; z-index: 1000; margin-top: 4px; background: var(--bg); border: var(--border-w) solid var(--line); border-radius: 8px; padding: 8px; min-width: 380px; box-shadow: 0 6px 24px rgba(0,0,0,.25); }
+.op-list { display: flex; flex-direction: column; gap: 4px; max-height: 50vh; overflow: auto; }
+.op-list button { text-align: left; font-family: var(--mono); font-size: 16px; display: flex; gap: 12px; }
+.op-list button.current { border-color: var(--accent); background: var(--tab-active); font-weight: 700; }
+.op-list .num { color: var(--muted); width: 1.2em; }
+.op-list .lic { color: var(--muted); margin-left: auto; font-family: system-ui, sans-serif; font-size: 13px; }
+.op-add { display: flex; gap: 6px; margin-top: 8px; border-top: 1px solid var(--line-soft); padding-top: 8px; }
+.op-add input { width: 100px; text-transform: uppercase; }
+#opNewName { text-transform: none; }
+.op-admin { display: flex; flex-wrap: wrap; gap: 6px; }
+.op-admin .chip button { border: none; background: none; padding: 0 0 0 6px; color: var(--muted); }
+.lock { padding: 16px; border: var(--border-w) solid var(--warn); border-radius: 8px; background: var(--park-bg); }
+.bp-bands { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
+.bp-bands button.active { border-color: var(--accent); background: var(--tab-active); font-weight: 700; }
+table.bandplan { border-collapse: collapse; width: 100%; }
+table.bandplan th, table.bandplan td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line-soft); }
+table.bandplan td.mono { font-family: var(--mono); }
+table.bandplan tr.here td { background: var(--tab-active); font-weight: 700; }
+table.bandplan .no { color: var(--muted); text-decoration: line-through; }
+
+.topbar { gap: 16px; }
+.topbar > * { white-space: nowrap; }
+.topbar .meta { line-height: 1.2; }
+.topbar .meta .event { font-weight: 700; }
+.topbar .meta .station { font-size: 12px; color: var(--muted); }
