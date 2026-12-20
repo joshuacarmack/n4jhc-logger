@@ -277,7 +277,7 @@ function localStatus() {
   try { dashHost = dash.url ? new URL(dash.url).host : ''; } catch { dashHost = dash.url; }
   let onBattery = null;
   try { onBattery = powerMonitor.isOnBatteryPower(); } catch { /* not supported */ }
-  const net = networkState();
+  const net = networkState({ full: true });
   return {
     id: store.stationId,
     clock: now,
@@ -342,7 +342,9 @@ async function applyAdminServer() {
   }
 }
 
-function networkState() {
+// Operators see only who is on and where; addresses, ports, keys, errors and
+// the admin dashboard need the settings unlocked. localStatus() asks for full.
+function networkState({ full = authStatus().unlocked } = {}) {
   const net = network();
   const dash = dashboard();
   const me = station();
@@ -358,8 +360,20 @@ function networkState() {
       warnings.push({ kind: 'band', text: `${p.name || p.address} (${p.operator || 'no operator'}) is also on ${me.band} ${modeGroup(me.mode)}. Only one signal per band and mode is allowed.` });
     }
   }
+  if (!full) {
+    return {
+      locked: true,
+      keySet: Boolean(net.eventKey),
+      peers: peers.filter((p) => p.lastSeen).map((p) => ({ id: p.id, name: p.name, operator: p.operator, band: p.band, mode: p.mode, role: p.role, online: p.online, lastSeen: p.lastSeen })),
+      warnings,
+      upload: uploader ? { state: uploader.status.state } : null,
+      dashboardOn: Boolean(dash.url && dash.secret),
+    };
+  }
   return {
+    locked: false,
     keySet: Boolean(net.eventKey),
+    dashboardOn: Boolean(dash.url && dash.secret),
     keyId: net.eventKey ? keyId(net.eventKey) : '',
     eventKey: authStatus().unlocked ? net.eventKey : '',
     manualPeers: net.manualPeers,
@@ -538,8 +552,9 @@ function registerIpc() {
     return clean;
   });
 
-  handle('upload:now', async () => { await uploader.tick(); return networkState(); });
+  handle('upload:now', async () => { requireUnlocked(); await uploader.tick(); return networkState(); });
   handle('admin:open', async () => {
+    requireUnlocked();
     if (!adminServer) throw new Error('The admin dashboard is off on this station');
     await shell.openExternal(`http://127.0.0.1:${adminServer.port}/`);
     return true;

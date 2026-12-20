@@ -37,7 +37,7 @@ Installers are built by GitHub Actions (Actions › Build installers › Run wor
 
 1. On every station, open Setup and enter the same **event key** (any phrase). Stations then find each other on the wifi by UDP broadcast and sync on their own. If the wifi blocks broadcast, list the other stations' IP addresses under Manual peers.
 2. On one station, set the event details, operators, settings password and the dashboard Worker URL and ingest secret. These are shared settings, so they reach every station.
-3. The Network tab shows each station, its operator, band and mode, and when it was last heard. It warns when two stations sit on the same band and mode, or a station's clock is more than 60 seconds off. It also shows the dashboard upload status.
+3. The Network tab shows each station, its operator, band and mode, and when it was last heard. While settings are locked, operators see only that and the dashboard's on/off state; addresses, ports, sync errors, Upload now and the admin dashboard link need the settings password. It warns when two stations sit on the same band and mode, or a station's clock is more than 60 seconds off. It also shows the dashboard upload status.
 
 The first time the app starts on Windows, the firewall asks whether to allow it on the network: allow **Private networks**. Sync uses TCP port 47812 and UDP port 47811.
 

@@ -370,13 +370,21 @@ function renderNetwork() {
 
   $('netWarnings').innerHTML = (!n.keySet ? ['Set the event key in Setup so this station can sync.'] : []).concat(n.warnings.map((w) => w.text))
     .map((w) => `<div class="warnbox">${esc(w)}</div>`).join('');
+  const full = !n.locked;
+  $('netAdmin').classList.toggle('hidden', !full);
+  $('netLockedNote').classList.toggle('hidden', full);
   $('peerTable').innerHTML = n.peers.length
-    ? `<table class="peers"><thead><tr><th>Station</th><th>Operator</th><th>Band / mode</th><th>Last heard</th><th>Address</th></tr></thead><tbody>${n.peers.map((p) => `
+    ? `<table class="peers"><thead><tr><th>Station</th><th>Operator</th><th>Band / mode</th><th>Last heard</th>${full ? '<th>Address</th>' : ''}</tr></thead><tbody>${n.peers.map((p) => `
       <tr><td><span class="dot ${p.online ? 'on' : 'off'}"></span>${esc(p.name || '(unnamed)')}${p.role && p.role !== 'main' ? ` <span class="muted">${esc(p.role.toUpperCase())}</span>` : ''}</td>
       <td class="mono">${esc(p.operator)}</td><td class="mono">${esc(p.band)} ${esc(p.mode)}</td>
-      <td>${p.online ? 'now' : esc(ago(p.lastSeen))}${p.lastError && !p.online ? ` <span class="muted">(${esc(p.lastError)})</span>` : ''}</td>
-      <td class="mono">${esc(p.address)}:${p.port}</td></tr>`).join('')}</tbody></table>`
-    : '<p class="muted">No other stations found yet. Check that every station has the same event key and is on the same wifi.</p>';
+      <td>${p.online ? 'now' : esc(ago(p.lastSeen))}${full && p.lastError && !p.online ? ` <span class="muted">(${esc(p.lastError)})</span>` : ''}</td>
+      ${full ? `<td class="mono">${esc(p.address)}:${p.port}</td>` : ''}</tr>`).join('')}</tbody></table>`
+    : `<p class="muted">No other stations found yet.${full ? ' Check that every station has the same event key and is on the same wifi.' : ' Ask whoever set up the network.'}</p>`;
+  if (!full) {
+    $('uploadState').innerHTML = `<div>${!n.dashboardOn ? 'Off' : up.state === 'ok' ? 'Connected' : up.state === 'error' ? 'Not reaching the dashboard right now. QSOs wait and go up later.' : 'Waiting'}</div>`;
+    $('nAdmin').checked = true;
+    return;
+  }
   $('netSelf').textContent = `This station listens on port ${n.port ?? '—'}${n.keyId ? ` · event key id ${n.keyId}` : ''}. Logging never waits for the network.`;
   const lines = !n.dashboardUrl || !n.dashboardSecretSet
     ? ['Dashboard uploads are off: set the Worker URL and ingest secret in Setup.']
