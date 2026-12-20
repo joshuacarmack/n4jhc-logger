@@ -31,6 +31,7 @@ contextBridge.exposeInMainWorld('logger', {
   setNetwork: call('settings:network'),
   setDashboard: call('settings:dashboard'),
   uploadNow: call('upload:now'),
+  openAdmin: call('admin:open'),
   onChanged: (fn) => ipcRenderer.on('state:changed', () => fn()),
   onRig: (fn) => ipcRenderer.on('rig:state', (_e, st) => fn(st)),
   rigPorts: call('rig:ports'),

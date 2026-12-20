@@ -2,7 +2,8 @@
 
 const path = require('node:path');
 const fs = require('node:fs');
-const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
+const os = require('node:os');
+const { app, BrowserWindow, ipcMain, dialog, shell, powerMonitor } = require('electron');
 const { buildSummary, bonusChecklist } = require('../core/summary');
 const { findDupes } = require('../core/scoring');
 const { LogStore, ValidationError } = require('../core/log-store');
@@ -22,6 +23,7 @@ const { DEFAULT_MACROS, fillMacro } = require('../rig/macros');
 const { loggerMode } = require('../rig/civ');
 const { bandForFreq } = require('../core/bandplan');
 const { startControlServer } = require('./control-server');
+const { startAdminServer } = require('../net/admin-server');
 
 const BACKUP_EVERY_MS = 10 * 60 * 1000;
 const UNLOCK_MS = 15 * 60 * 1000;
@@ -40,6 +42,10 @@ let rigTimer = null;
 let rigState = { connected: false, freqHz: null, mode: null, error: null, sendingUntil: 0 };
 let entryCall = '';
 let controlServer = null;
+let adminServer = null;
+let adminError = null;
+let dbFile = '';
+let cpuSample = { at: 0, times: null, pct: null };
 
 const DEFAULT_EVENT = { contest: 'ARRL-FD', year: DEFAULT_YEAR, call: 'W4TRC', gotaCall: '', class: '1A', section: 'TN', power: 'low', club: '' };
 const DEFAULT_STATION = { name: '', role: 'main', operator: '', band: '20m', mode: 'SSB', theme: 'light' };
@@ -55,7 +61,7 @@ function event() {
 }
 
 function network() {
-  return { eventKey: '', manualPeers: [], ...store.getMeta('network', {}) };
+  return { eventKey: '', manualPeers: [], adminEnabled: true, ...store.getMeta('network', {}) };
 }
 
 function rigConfig() {
@@ -214,6 +220,128 @@ function notifyNeeded() {
   if (neededWin && !neededWin.isDestroyed()) neededWin.webContents.send('state:changed');
 }
 
+// ---- admin dashboard ---------------------------------------------------------
+// Tailscale hands out addresses in 100.64.0.0/10.
+function isTailscale(addr) {
+  const m = /^100\.(\d+)\./.exec(addr);
+  return Boolean(m && Number(m[1]) >= 64 && Number(m[1]) <= 127);
+}
+
+function interfaces() {
+  const out = [];
+  for (const [name, list] of Object.entries(os.networkInterfaces())) {
+    for (const a of list || []) {
+      if (a.internal || a.family !== 'IPv4') continue;
+      out.push({ name, address: a.address, netmask: a.netmask, mac: a.mac, tailscale: isTailscale(a.address) || /tailscale/i.test(name) });
+    }
+  }
+  return out;
+}
+
+function sampleCpu() {
+  const times = os.cpus().map((c) => c.times);
+  if (cpuSample.times && times.length === cpuSample.times.length) {
+    let busy = 0;
+    let all = 0;
+    times.forEach((t, i) => {
+      const o = cpuSample.times[i];
+      const d = (k) => t[k] - o[k];
+      const tot = d('user') + d('nice') + d('sys') + d('idle') + d('irq');
+      all += tot;
+      busy += tot - d('idle');
+    });
+    cpuSample.pct = all > 0 ? Math.round((busy / all) * 100) : null;
+  }
+  cpuSample = { ...cpuSample, at: Date.now(), times };
+}
+
+function adminUrls() {
+  if (!adminServer) return [];
+  return interfaces().map((i) => ({ url: `http://${i.address}:${adminServer.port}/`, name: i.name, tailscale: i.tailscale }));
+}
+
+// This station's status for the admin dashboard. No secrets: no event key,
+// ingest secret, password hash or control key.
+function localStatus() {
+  const ev = event();
+  const st = station();
+  const qsos = store.allQsos();
+  const stats = buildStats(qsos, ev, claims());
+  const now = Date.now();
+  const last = qsos.reduce((m, q) => Math.max(m, q.ts_epoch || 0), 0);
+  let dbBytes = null;
+  try { dbBytes = fs.statSync(dbFile).size + (fs.existsSync(dbFile + '-wal') ? fs.statSync(dbFile + '-wal').size : 0); } catch { /* memory or missing */ }
+  const mem = process.memoryUsage();
+  const dash = dashboard();
+  let dashHost = '';
+  try { dashHost = dash.url ? new URL(dash.url).host : ''; } catch { dashHost = dash.url; }
+  let onBattery = null;
+  try { onBattery = powerMonitor.isOnBatteryPower(); } catch { /* not supported */ }
+  const net = networkState();
+  return {
+    id: store.stationId,
+    clock: now,
+    vector: store.syncVector(),
+    station: { name: st.name, role: st.role, operator: st.operator, band: st.band, mode: st.mode },
+    event: { call: ev.call, class: ev.class, section: ev.section, contest: ev.contest, year: ev.year, id: eventIdFor(ev) },
+    app: {
+      version: app.getVersion(), electron: process.versions.electron, node: process.versions.node, chrome: process.versions.chrome,
+      platform: process.platform, arch: process.arch, osRelease: os.release(), osVersion: typeof os.version === 'function' ? os.version() : '',
+      hostname: os.hostname(), pid: process.pid,
+    },
+    system: {
+      uptimeS: Math.round(os.uptime()), appUptimeS: Math.round(process.uptime()), cpuPct: cpuSample.pct, cpuCount: os.cpus().length,
+      cpuModel: (os.cpus()[0] || {}).model || '', memTotal: os.totalmem(), memFree: os.freemem(), rss: mem.rss, heapUsed: mem.heapUsed, onBattery,
+    },
+    interfaces: interfaces(),
+    ports: { sync: sync ? sync.port : null, udp: sync ? sync.udpPort : null, admin: adminServer ? adminServer.port : null, control: controlServer ? controlServer.port : null },
+    log: {
+      dbBytes, qsos: qsos.length, qsosAllEvents: store.allQsos({ allEvents: true }).length,
+      dupes: findDupes(qsos.filter((q) => !q.deleted)).size, score: stats.score.total ?? null, lastQsoAt: last || null,
+      last10: qsos.filter((q) => now - q.ts_epoch < 10 * 60000).length, last60: qsos.filter((q) => now - q.ts_epoch < 60 * 60000).length,
+      parked: store.listParked().length,
+    },
+    sync: sync ? sync.adminStats() : null,
+    upload: uploader ? { ...uploader.status, host: dashHost, configured: Boolean(dash.url && dash.secret) } : null,
+    rig: (() => { const r = rigView(); return { enabled: r.enabled, connected: r.connected, port: r.port, freqKhz: r.freqKhz, mode: r.mode, error: r.error, wpm: r.wpm }; })(),
+    backup: store.getMeta('last_backup', null),
+    warnings: net.warnings,
+    keyId: net.keyId,
+  };
+}
+
+// The admin page takes the settings password; with none set, the event key.
+function checkAdminPassword(pw) {
+  if (shared('settings_password', null)) return passwordMatches(pw) ? { ok: true } : { ok: false, reason: 'Wrong password' };
+  const key = network().eventKey;
+  if (!key) return { ok: false, reason: 'Set a settings password or an event key on this station first' };
+  const a = Buffer.from(String(pw));
+  const b = Buffer.from(key);
+  return a.length === b.length && crypto.timingSafeEqual(a, b) ? { ok: true } : { ok: false, reason: 'Wrong password' };
+}
+
+async function applyAdminServer() {
+  const want = network().adminEnabled !== false;
+  if (want && !adminServer) {
+    try {
+      adminServer = await startAdminServer({
+        port: Number(process.env.N4JHC_ADMIN_PORT) || 47813,
+        sync,
+        localStatus,
+        checkPassword: checkAdminPassword,
+        staticDir: path.join(ROOT, 'src', 'admin'),
+      });
+      adminError = null;
+    } catch (err) {
+      adminError = err.code === 'EADDRINUSE' ? 'Port 47813 is already in use' : err.message;
+      console.error('admin server:', err.message);
+    }
+  } else if (!want && adminServer) {
+    await adminServer.close();
+    adminServer = null;
+  }
+}
+
 function networkState() {
   const net = network();
   const dash = dashboard();
@@ -241,6 +369,7 @@ function networkState() {
     dashboardUrl: dash.url,
     dashboardSecretSet: Boolean(dash.secret),
     upload: uploader ? uploader.status : null,
+    admin: { enabled: net.adminEnabled !== false, port: adminServer ? adminServer.port : null, error: adminError, urls: adminUrls() },
   };
 }
 
@@ -356,15 +485,17 @@ function registerIpc() {
   handle('qso:update', (id, patch) => { const q = store.updateQso(id, patch, station()); changed(); return q; });
   handle('qso:delete', (id) => { const ok = store.deleteQso(id); changed(); return ok; });
 
-  handle('settings:network', (patch) => {
+  handle('settings:network', async (patch) => {
     requireUnlocked();
     const next = { ...network() };
     if (patch.eventKey !== undefined) next.eventKey = String(patch.eventKey).trim();
     if (patch.manualPeers !== undefined) {
       next.manualPeers = String(patch.manualPeers).split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
     }
+    if (patch.adminEnabled !== undefined) next.adminEnabled = Boolean(patch.adminEnabled);
     store.setMeta('network', next);
     sync.pullAll();
+    await applyAdminServer();
     return networkState();
   });
   handle('settings:dashboard', (patch) => {
@@ -408,6 +539,11 @@ function registerIpc() {
   });
 
   handle('upload:now', async () => { await uploader.tick(); return networkState(); });
+  handle('admin:open', async () => {
+    if (!adminServer) throw new Error('The admin dashboard is off on this station');
+    await shell.openExternal(`http://127.0.0.1:${adminServer.port}/`);
+    return true;
+  });
   handle('call:check', (call, band, modeGroup) => store.checkCall(call, band, modeGroup, station().role));
   handle('section:suggest', (text) => suggestSections(text));
 
@@ -580,7 +716,7 @@ function openNeededWindow() {
 }
 
 app.whenReady().then(() => {
-  const dbFile = process.env.N4JHC_DB || path.join(app.getPath('userData'), 'n4jhc-log.sqlite');
+  dbFile = process.env.N4JHC_DB || path.join(app.getPath('userData'), 'n4jhc-log.sqlite');
   store = new LogStore(dbFile);
   store.setEventContext(eventContext);
   registerIpc();
@@ -588,6 +724,7 @@ app.whenReady().then(() => {
     store,
     getConfig: () => network(),
     stationInfo: () => { const st = station(); return { name: st.name, operator: st.operator, band: st.band, mode: st.mode, role: st.role }; },
+    statusInfo: () => localStatus(),
     port: Number(process.env.N4JHC_SYNC_PORT) || 47812,
     udpPort: Number(process.env.N4JHC_UDP_PORT) || 47811,
   });
@@ -617,6 +754,9 @@ app.whenReady().then(() => {
     },
   }).then((srv) => { controlServer = srv; }).catch((err) => console.error('control server:', err.message));
   backupTimer = setInterval(runBackup, BACKUP_EVERY_MS);
+  sampleCpu();
+  setInterval(sampleCpu, 5000);
+  applyAdminServer();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 
@@ -629,6 +769,7 @@ app.on('before-quit', () => {
   if (uploader) uploader.stop();
   if (rig) rig.close().catch(() => {});
   if (controlServer) controlServer.close();
+  if (adminServer) adminServer.close();
   if (sync) sync.stop();
   if (store) { runBackup(); store.close(); store = null; }
 });

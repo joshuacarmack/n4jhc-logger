@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>N4JHC Logger · Network admin</title>
+<link rel="stylesheet" href="admin.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">N4JHC Logger <span class="muted">· Network admin</span></div>
+  <div id="eventLine" class="mono"></div>
+  <div class="spacer"></div>
+  <div id="viaLine" class="muted small"></div>
+  <div id="updated" class="small"></div>
+  <button id="btnPause" class="hidden">Pause</button>
+  <button id="btnTheme">Night</button>
+  <button id="btnLogout" class="hidden">Log out</button>
+</header>
+
+<main>
+  <section id="login" class="card login hidden">
+    <h2>Log in</h2>
+    <p class="muted">Enter the logger's settings password. If no settings password is set, use the event key.</p>
+    <form id="loginForm">
+      <input id="pw" type="password" autocomplete="current-password" autofocus>
+      <button class="primary" type="submit">Log in</button>
+    </form>
+    <p id="loginMsg" class="bad"></p>
+  </section>
+
+  <div id="app" class="hidden">
+    <div id="alerts"></div>
+    <div id="tiles" class="tiles"></div>
+
+    <h2>Computers</h2>
+    <div class="scroll"><table id="computers" class="grid"></table></div>
+
+    <h2>Connection mesh <span class="muted small">who can reach whom, round trip time of the last sync pull</span></h2>
+    <div class="scroll"><table id="mesh" class="mesh"></table></div>
+
+    <h2>Links <span class="muted small">every sync link each station pulls over</span></h2>
+    <div class="scroll"><table id="links" class="grid"></table></div>
+
+    <h2>Sync traffic <span class="muted small">last 60 minutes, all reachable stations added up, per minute</span></h2>
+    <div id="traffic" class="multiples"></div>
+
+    <h2>Station details</h2>
+    <div id="details" class="cards"></div>
+
+    <h2>Security</h2>
+    <div id="security" class="cards"></div>
+
+    <h2>Event log
+      <select id="logFilter"><option value="">All stations</option></select>
+    </h2>
+    <div class="scroll"><table id="events" class="grid events"></table></div>
+    <p class="muted small foot">Read-only. Nothing on this page can change the log or any station's settings. Refreshes every 2 seconds.</p>
+  </div>
+</main>
+<div id="tip" class="tip hidden"></div>
+<script src="admin.js"></script>
+</body>
+</html>

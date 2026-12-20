@@ -390,6 +390,15 @@ function renderNetwork() {
   const set = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v ?? ''; };
   set('nKey', n.eventKey); set('nPeers', (n.manualPeers || []).join(' ')); set('dUrl', n.dashboardUrl);
   $('nKey').placeholder = n.keySet && !n.eventKey ? '(set, hidden)' : 'Same on every station';
+  const ad = n.admin || {};
+  $('nAdmin').checked = ad.enabled !== false;
+  $('btnOpenAdmin').disabled = !ad.port;
+  $('adminState').innerHTML = !ad.enabled
+    ? '<div class="muted">Off on this station (turn it on in Setup › Network).</div>'
+    : ad.error
+      ? `<div class="warnbox">${esc(ad.error)}</div>`
+      : (ad.urls || []).map((u) => `<div><span class="mono">${esc(u.url)}</span> <span class="muted">${u.tailscale ? 'Tailscale (from anywhere on your tailnet)' : esc(u.name)}</span></div>`).join('')
+        || `<div class="mono">http://127.0.0.1:${ad.port}/</div>`;
   $('dSecret').placeholder = n.dashboardSecretSet ? '(set, hidden)' : '';
 }
 
@@ -845,6 +854,8 @@ function wire() {
   $('nPeers').addEventListener('change', guarded(async () => { await call(api.setNetwork({ manualPeers: $('nPeers').value })); await refresh(); }));
   $('dUrl').addEventListener('change', guarded(async () => { await call(api.setDashboard({ url: $('dUrl').value })); await refresh(); }));
   $('dSecret').addEventListener('change', guarded(async () => { await call(api.setDashboard({ secret: $('dSecret').value })); $('dSecret').value = ''; await refresh(); }));
+  $('nAdmin').addEventListener('change', guarded(async () => { await call(api.setNetwork({ adminEnabled: $('nAdmin').checked })); await refresh(); }));
+  $('btnOpenAdmin').addEventListener('click', guarded(async () => { await call(api.openAdmin()); }));
   $('btnUploadNow').addEventListener('click', guarded(async () => { await call(api.uploadNow()); await refresh(); }));
   api.onRig(onRigUpdate);
   let findTimer;
