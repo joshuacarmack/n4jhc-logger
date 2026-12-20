@@ -141,7 +141,8 @@ table.matrix tr.total td { font-weight: 700; }
 .op-button .op-label { font-size: 12px; color: var(--muted); font-weight: 600; }
 .op-button .op-info { font-size: 12px; color: var(--muted); font-weight: 400; font-family: system-ui, sans-serif; }
 .op-button.none { border-color: var(--bad); color: var(--bad); }
-.op-menu { position: absolute; top: 100%; left: 0; z-index: 1000; margin-top: 4px; background: var(--bg); border: var(--border-w) solid var(--line); border-radius: 8px; padding: 8px; min-width: 380px; box-shadow: 0 6px 24px rgba(0,0,0,.25); }
+/* Fixed, not absolute: the top bar clips its overflow, and the menu has to hang below it. */
+.op-menu { position: fixed; z-index: 1000; max-height: calc(100vh - 80px); overflow: auto; background: var(--bg); border: var(--border-w) solid var(--line); border-radius: 8px; padding: 8px; min-width: 380px; box-shadow: 0 6px 24px rgba(0,0,0,.25); }
 .op-list { display: flex; flex-direction: column; gap: 4px; max-height: 50vh; overflow: auto; }
 .op-list button { text-align: left; font-family: var(--mono); font-size: 16px; display: flex; gap: 12px; }
 .op-list button.current { border-color: var(--accent); background: var(--tab-active); font-weight: 700; }

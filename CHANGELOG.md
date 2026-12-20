@@ -12,6 +12,7 @@ bump `version` in package.json to match, and run the release workflow.
 
 - WSJT-X and JTDX: FT8 and FT4 contacts logged in WSJT-X go straight into this station's log, with the signed-in operator, dupe check and sync. Setup › Radio › WSJT-X: turn it on and set the UDP port (2237 by default). Put WSJT-X in ARRL Field Day mode so the class and section come along. In Winter Field Day they are still logged but marked not allowed.
 - Band and mode can follow WSJT-X when no radio is connected to the logger.
+- Fixed: the operator menu (click the OP call, or Ctrl+O) was cut off under the top bar, so you couldn't reach Add or pick a different operator.
 
 ## 0.1.4 - 2026-12-20
 

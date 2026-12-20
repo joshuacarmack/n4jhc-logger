@@ -285,6 +285,10 @@ function renderOperator() {
 function toggleOpMenu(open = $('opMenu').classList.contains('hidden')) {
   $('opMenu').classList.toggle('hidden', !open);
   if (open) {
+    const r = $('btnOperator').getBoundingClientRect();
+    $('opMenu').style.top = `${r.bottom + 4}px`;
+    $('opMenu').style.left = `${Math.max(4, Math.min(r.left, window.innerWidth - $('opMenu').offsetWidth - 4))}px`;
+    document.querySelector('.topbar').scrollLeft = 0;
     const cur = $('opList').querySelector('.current') || $('opList').querySelector('button');
     (cur || $('opNewCall')).focus();
   }
@@ -980,6 +984,7 @@ function wire() {
   st('sStationName', 'name', false); st('sRole', 'role', false);
 
   $('btnOperator').addEventListener('click', () => toggleOpMenu());
+  window.addEventListener('resize', () => { if (!$('opMenu').classList.contains('hidden')) toggleOpMenu(true); });
   $('opList').addEventListener('click', (e) => { const b = e.target.closest('[data-op]'); if (b) pickOperator(b.dataset.op); });
   $('btnOpAdd').addEventListener('click', guarded(async () => {
     const callsign = $('opNewCall').value.trim().toUpperCase();
