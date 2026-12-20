@@ -10,8 +10,6 @@ bump `version` in package.json to match, and run the release workflow.
 
 ## Unreleased
 
-- Releases publish as soon as the Windows installer is built, and the Mac files are added when they're ready, so one slow build doesn't hold up the other.
-
 ## 0.1.4 - 2026-12-20
 
 - Each release now lists what changed, and the app's update notice shows it ("What's new").
