@@ -10,6 +10,8 @@ bump `version` in package.json to match, and run the release workflow.
 
 ## Unreleased
 
+## 0.1.4 - 2026-12-20
+
 - Each release now lists what changed, and the app's update notice shows it ("What's new").
 - After a partial call like `K4?` is sent in CW, the `?` is taken back out of the call box so you can keep typing the rest of the call.
 - New `?` button to the left of the call box: click it to send what you have typed so far with a `?` (CW only).
