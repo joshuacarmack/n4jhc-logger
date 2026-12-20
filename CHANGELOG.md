@@ -10,6 +10,8 @@ bump `version` in package.json to match, and run the release workflow.
 
 ## Unreleased
 
+- Fixed: the operator menu (click the OP call, or Ctrl+O) was cut off under the top bar, so you couldn't reach Add or pick a different operator.
+
 ## 0.1.4 - 2026-12-20
 
 - Each release now lists what changed, and the app's update notice shows it ("What's new").
