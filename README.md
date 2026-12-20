@@ -10,6 +10,8 @@ A networked, offline-first ham radio logger built for W4TRC's ARRL Field Day ope
 - Feeds the existing public dashboard ([w4trc/w4trc-n1mm-dashboard](https://github.com/w4trc/w4trc-n1mm-dashboard)) whenever internet is up.
 - ADIF and Cabrillo export.
 - Rate meter per station and operator.
+- Bonus checklist with proof notes, and a printable submission summary for the ARRL entry form (Score tab).
+- Big needed-sections board in its own window for a second screen or TV (Sections tab › Big needed view, F11 for full screen).
 - Icom IC-7300 over USB: frequency and mode follow the radio, F1 to F8 send CW messages or play the radio's voice memories, and a Stream Deck can trigger them.
 
 Later phases add more radios, a WSJT-X/FT8 feed, general-purpose logging and a web logger for nets.
@@ -73,7 +75,7 @@ The log is a SQLite file in the app's data folder (`%APPDATA%\n4jhc-logger` on W
 | PgUp / PgDn | Keyer speed up or down 2 WPM (CW) |
 | `//` or F12 | Park the call being typed |
 | Alt+1 to Alt+9 | Recall a parked call (what you were typing gets parked) |
-| Click a log row | Edit that QSO |
+| Click a log row | Edit that QSO (the Find box above the log searches the whole log); edits and deletes reach every station |
 | Ctrl+O (Cmd+O on Mac) | Operator menu; then 1 to 9 picks an operator, Esc closes |
 | Type a frequency in kHz | Picks the band and warns if the frequency is outside the operator's privileges or the mode's segment |
 

@@ -41,4 +41,9 @@ contextBridge.exposeInMainWorld('logger', {
   rigStop: call('rig:stop'),
   setEntryCall: call('entry:call'),
   setMacros: call('macros:set'),
+  setBonusNote: call('bonus:note'),
+  exportSummary: call('summary:export'),
+  searchQsos: call('qso:search'),
+  openNeeded: call('window:needed'),
+  setFullScreen: call('window:fullscreen'),
 });

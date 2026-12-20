@@ -81,7 +81,9 @@ function renderParked() {
 }
 
 function renderLog() {
-  const rows = S.state.recent;
+  const rows = S.logFind ? (S.found || []) : S.state.recent;
+  S.logRows = rows;
+  $('logFindCount').textContent = S.logFind ? `${rows.length}${rows.length === 300 ? '+' : ''} found` : '';
   $('logCount').textContent = `(${S.state.stats.score.qsos} QSOs${S.state.stats.score.dupes ? `, ${S.state.stats.score.dupes} dupes` : ''})`;
   $('logBody').innerHTML = rows.map((q) => `
     <tr data-id="${esc(q.id)}" class="${q.dupe ? 'dupe' : ''}" title="${q.dupe ? 'Dupe: scores zero' : ''}">
@@ -143,6 +145,16 @@ function renderScore() {
     const v = S.state.claims[b.id];
     if (el.type === 'checkbox') el.checked = Boolean(v);
     else el.value = v || '';
+  }
+  for (const b of S.state.bonusChecklist) {
+    const row = document.querySelector(`[data-row="${b.id}"]`);
+    if (!row) continue;
+    row.classList.toggle('na', !b.applies);
+    row.classList.toggle('claimed', b.claimed);
+    row.classList.toggle('noproof', b.needsProof);
+    row.querySelector('.na-tag').textContent = b.applies ? (b.claimed ? `+${b.points}` : '') : `not for class ${S.state.event.class}`;
+    const note = row.querySelector('[data-note]');
+    if (document.activeElement !== note) note.value = b.note;
   }
 }
 
@@ -515,8 +527,14 @@ function renderAll(flash) {
   if (!$('tab-setup').classList.contains('hidden')) renderRigSetup();
 }
 
+async function runFind() {
+  S.logFind = $('logFind').value.trim();
+  S.found = S.logFind ? await call(api.searchQsos(S.logFind)) : [];
+}
+
 async function refresh(flash) {
   S.state = await call(api.getState());
+  if (S.logFind) await runFind();
   applyTheme(S.state.station.theme);
   if (!S.editing) {
     if (document.activeElement !== F.band) F.band.value = S.state.station.band;
@@ -712,7 +730,7 @@ function wire() {
     const del = e.target.closest('[data-del]');
     if (del) {
       e.stopPropagation();
-      const q = S.state.recent.find((r) => r.id === del.dataset.del);
+      const q = S.logRows.find((r) => r.id === del.dataset.del);
       if (q && window.confirm(`Delete ${q.call} on ${q.band} ${q.mode}?`)) {
         await call(api.deleteQso(q.id));
         if (S.editing && S.editing.id === q.id) clearEntry();
@@ -722,7 +740,7 @@ function wire() {
       return;
     }
     const row = e.target.closest('tr[data-id]');
-    if (row) startEdit(S.state.recent.find((r) => r.id === row.dataset.id));
+    if (row) startEdit(S.logRows.find((r) => r.id === row.dataset.id));
   });
 
   $('tabs').addEventListener('click', (e) => {
@@ -785,6 +803,16 @@ function wire() {
   $('dSecret').addEventListener('change', guarded(async () => { await call(api.setDashboard({ secret: $('dSecret').value })); $('dSecret').value = ''; await refresh(); }));
   $('btnUploadNow').addEventListener('click', guarded(async () => { await call(api.uploadNow()); await refresh(); }));
   api.onRig(onRigUpdate);
+  let findTimer;
+  $('logFind').addEventListener('input', () => { clearTimeout(findTimer); findTimer = setTimeout(async () => { await runFind(); renderLog(); }, 150); });
+  $('logFind').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); $('logFind').value = ''; runFind().then(renderLog); F.call.focus(); } else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); } });
+  $('btnBigNeeded').addEventListener('click', () => api.openNeeded());
+  $('btnSummary').addEventListener('click', async () => {
+    try {
+      const r = await call(api.exportSummary());
+      if (r) setStatus(r.warnings.length ? `Summary saved to ${r.file}. Check: ${r.warnings.join(' ')}` : `Summary saved to ${r.file} and opened for printing`, r.warnings.length ? 'warn' : 'good');
+    } catch (err) { setStatus(err.message, 'bad'); }
+  });
   F.call.addEventListener('input', () => { api.setEntryCall(F.call.value.trim()); if (!$('tab-keyer').classList.contains('hidden')) renderKeyer(); });
   const showTab = (name) => document.querySelector(`#tabs [data-tab="${name}"]`).click();
   $('kButtons').addEventListener('click', (e) => { const b = e.target.closest('[data-macro]'); if (b) { runMacro(Number(b.dataset.macro)); F.call.focus(); } });
@@ -849,11 +877,14 @@ function buildStaticUi() {
   F.band.innerHTML = S.static.bands.map((b) => `<option value="${b.id}">${b.id}</option>`).join('');
   F.mode.innerHTML = S.static.modes.map((m) => `<option value="${m.id}">${m.id}</option>`).join('');
   $('sPower').innerHTML = S.static.power.map((p) => `<option value="${p.id}">${esc(p.label)} (×${p.multiplier})</option>`).join('');
-  $('bonusList').innerHTML = S.static.bonuses.map((b) => `
-    <label for="b-${b.id}">${esc(b.label)} <span class="muted">(${b.classes.split('').join('/')})</span></label>
-    ${b.per ? `<input type="number" min="0" id="b-${b.id}" data-bonus="${b.id}">` : `<input type="checkbox" id="b-${b.id}" data-bonus="${b.id}">`}
-    <span class="pts">${b.points}${b.per ? ' each' : ''}</span>`).join('');
+  $('bonusList').innerHTML = S.static.bonuses.map((b) => `<tr data-row="${b.id}">
+    <td><label for="b-${b.id}">${esc(b.label)}</label> <span class="na-tag"></span></td>
+    <td>${b.per ? `<input type="number" min="0" id="b-${b.id}" data-bonus="${b.id}">` : `<input type="checkbox" id="b-${b.id}" data-bonus="${b.id}">`}</td>
+    <td class="pts">${b.points}${b.per ? ' each' : ''}</td>
+    <td><input class="note" data-note="${b.id}" placeholder="Proof: where it is, who has it" maxlength="500"></td></tr>`).join('');
   $('bonusList').addEventListener('change', async (e) => {
+    const n = e.target.closest('[data-note]');
+    if (n) { await call(api.setBonusNote(n.dataset.note, n.value)); await refresh(); return; }
     const el = e.target.closest('[data-bonus]');
     if (!el) return;
     const value = el.type === 'checkbox' ? el.checked : Number(el.value) || 0;

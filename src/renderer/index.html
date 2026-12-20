@@ -64,6 +64,7 @@
   <main class="layout">
     <section class="panel log-panel">
       <h2>Log <span id="logCount" class="muted"></span></h2>
+      <div class="log-tools"><input id="logFind" placeholder="Find any QSO: call, section, band, operator…" autocomplete="off" spellcheck="false"><span id="logFindCount" class="muted small"></span></div>
       <div class="table-wrap">
         <table class="log">
           <thead><tr><th>UTC</th><th>Call</th><th>Cl</th><th>Sec</th><th>Band</th><th>Mode</th><th>Op</th><th></th></tr></thead>
@@ -88,6 +89,7 @@
       <div class="tab" id="tab-sections">
         <label class="inline"><input type="checkbox" id="neededOnly"> Show needed only</label>
         <span id="sectionsCount" class="muted"></span>
+        <button id="btnBigNeeded" title="Open the needed sections in big type in their own window, for a second screen or TV">Big needed view ⤢</button>
         <div id="sectionsGrid" class="sections-grid"></div>
       </div>
 
@@ -133,8 +135,10 @@
 
       <div class="tab hidden" id="tab-score">
         <div id="scoreDetail" class="score-detail"></div>
-        <h3>Bonus points</h3>
-        <div id="bonusList" class="bonus-list"></div>
+        <p><button id="btnSummary" class="primary">Submission summary…</button> <span class="muted">One printable page with the score, QSOs by band and mode, and every bonus with its proof note, for the ARRL entry form.</span></p>
+        <h3>Bonus checklist</h3>
+        <p class="muted">Tick a bonus when it is done and write where the proof is (photo, radiogram, sign-in sheet). Shared by every station. Greyed bonuses don't apply to your class.</p>
+        <table id="bonusList" class="bonus-list"></table>
       </div>
 
       <div class="tab hidden" id="tab-network">

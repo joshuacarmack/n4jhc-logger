@@ -2,7 +2,9 @@
 
 const path = require('node:path');
 const fs = require('node:fs');
-const { app, BrowserWindow, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
+const { buildSummary, bonusChecklist } = require('../core/summary');
+const { findDupes } = require('../core/scoring');
 const { LogStore, ValidationError } = require('../core/log-store');
 const { buildStats } = require('../core/stats');
 const { toAdif } = require('../core/adif');
@@ -79,6 +81,10 @@ function station() {
   return { ...DEFAULT_STATION, ...store.getMeta('station', {}) };
 }
 
+function bonusNotes() {
+  return shared('bonus_notes', {});
+}
+
 function claims() {
   return shared('bonuses', {});
 }
@@ -123,6 +129,8 @@ function state() {
     station: station(),
     stationId: store.stationId,
     claims: claims(),
+    bonusNotes: bonusNotes(),
+    bonusChecklist: bonusChecklist(ev, claims(), bonusNotes()),
     backupDir: backupDir(),
     lastBackup: store.getMeta('last_backup', null),
     parked: store.listParked(),
@@ -176,12 +184,18 @@ function runBackup() {
 
 // After any local change: tell peers to pull now and queue a dashboard upload.
 function changed() {
+  notifyNeeded();
   if (sync) sync.poke();
   if (uploader) uploader.nudge();
 }
 
 function notifyRenderer() {
   if (win && !win.isDestroyed()) win.webContents.send('state:changed');
+  notifyNeeded();
+}
+
+function notifyNeeded() {
+  if (neededWin && !neededWin.isDestroyed()) neededWin.webContents.send('state:changed');
 }
 
 function networkState() {
@@ -439,6 +453,40 @@ function registerIpc() {
     return c;
   });
 
+  handle('bonus:note', (id, text) => {
+    const n = bonusNotes();
+    const t = String(text || '').trim().slice(0, 500);
+    if (!t) delete n[id]; else n[id] = t;
+    store.setShared('bonus_notes', n);
+    changed();
+    return n;
+  });
+  handle('summary:export', async () => {
+    const ev = event();
+    const r = await dialog.showSaveDialog(win, { defaultPath: `${ev.call || 'log'}-field-day-summary.html`, filters: [{ name: 'Web page', extensions: ['html'] }] });
+    if (r.canceled || !r.filePath) return null;
+    const sum = buildSummary({ qsos: store.allQsos(), event: ev, claims: claims(), notes: bonusNotes(), operators: operators(), version: app.getVersion() });
+    writeAtomic(r.filePath, sum.html);
+    shell.openPath(r.filePath); // opens in the browser, ready to print or save as PDF
+    return { file: r.filePath, warnings: sum.warnings };
+  });
+  // Find any QSO in the whole log, not just the recent ones, to edit or delete it.
+  handle('qso:search', (text) => {
+    const t = String(text || '').trim().toUpperCase();
+    if (!t) return [];
+    const all = store.allQsos();
+    const dupes = findDupes(all);
+    const words = t.split(/\s+/);
+    const hit = (q) => words.every((w) => [q.call, q.section, q.band, q.mode, q.operator, q.class, q.station_name].some((f) => String(f || '').toUpperCase().includes(w)));
+    return all.filter(hit).reverse().slice(0, 300).map((q) => ({ ...q, dupe: dupes.has(q.id) }));
+  });
+  handle('window:needed', () => { openNeededWindow(); return true; });
+  ipcMain.handle('window:fullscreen', (e, on) => {
+    const w = BrowserWindow.fromWebContents(e.sender);
+    if (w) w.setFullScreen(on === undefined ? !w.isFullScreen() : Boolean(on));
+    return { ok: true, value: w ? w.isFullScreen() : false };
+  });
+
   handle('backup:choose', async () => {
     requireUnlocked();
     const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], defaultPath: backupDir() });
@@ -485,6 +533,20 @@ function createWindow() {
   });
   win.removeMenu();
   win.loadFile(path.join(ROOT, 'src', 'renderer', 'index.html'));
+}
+
+// A second window with only the needed sections in big type, for another
+// screen or a TV the whole tent can see.
+let neededWin = null;
+function openNeededWindow() {
+  if (neededWin && !neededWin.isDestroyed()) { neededWin.focus(); return; }
+  neededWin = new BrowserWindow({
+    width: 1200, height: 800, title: 'Needed sections', backgroundColor: '#ffffff',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  neededWin.removeMenu();
+  neededWin.loadFile(path.join(ROOT, 'src', 'renderer', 'needed.html'));
+  neededWin.on('closed', () => { neededWin = null; });
 }
 
 app.whenReady().then(() => {
