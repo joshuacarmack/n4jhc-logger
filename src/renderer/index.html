@@ -183,6 +183,18 @@
           <label>Break-in for CW<select id="rBreakIn"><option value="semi">Turn on semi break-in (recommended)</option><option value="full">Turn on full break-in (QSK)</option><option value="leave">Leave as set on the radio</option></select></label>
         </div>
         <p><button id="btnRigPorts">Refresh ports</button> <span id="rigSetupState" class="muted"></span></p>
+        <h3>WSJT-X (this station)</h3>
+        <p class="muted">FT8 and FT4 contacts that WSJT-X (or JTDX) logs here go straight into this station's log, with this station's operator, and sync like any other QSO. In WSJT-X: Settings › Reporting › UDP Server <b>127.0.0.1</b>, port <b>the same as below</b> (2237 unless you changed it). Settings › Advanced › Special operating activity: <b>ARRL Field Day</b>, so the class and section come with each contact. Then press Log QSO in WSJT-X as usual.</p>
+        <div id="wWarn" class="warnbox hidden"></div>
+        <p><label class="inline"><input type="checkbox" id="wEnabled"> Log contacts from WSJT-X</label>
+          <label class="inline"><input type="checkbox" id="wFollow"> Band and mode follow WSJT-X (when the radio above isn't connected)</label></p>
+        <div class="form-grid">
+          <label>UDP port<input id="wPort" type="number" min="1024" max="65535" placeholder="2237"></label>
+          <label>Multicast group (optional)<input id="wGroup" placeholder="leave empty, or 224.0.0.1"></label>
+        </div>
+        <p class="muted small">To share WSJT-X with another program such as GridTracker, set WSJT-X's UDP Server to a multicast group like 224.0.0.1 and put the same group here.</p>
+        <p><span id="wState" class="muted"></span></p>
+        <div id="wLog" class="small"></div>
         <div id="setupBody">
         <h3>Event (shared by every station)</h3>
         <p><label class="inline">Contest <select id="sEventType"></select></label> <span id="eventCounts" class="muted"></span></p>

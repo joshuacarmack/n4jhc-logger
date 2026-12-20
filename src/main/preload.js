@@ -36,6 +36,8 @@ contextBridge.exposeInMainWorld('logger', {
   onRig: (fn) => ipcRenderer.on('rig:state', (_e, st) => fn(st)),
   rigPorts: call('rig:ports'),
   setRig: call('settings:rig'),
+  setWsjtx: call('settings:wsjtx'),
+  onWsjtx: (fn) => ipcRenderer.on('wsjtx:event', (_e, ev) => fn(ev)),
   rigWpm: call('rig:wpm'),
   rigMacro: call('rig:macro'),
   rigCw: call('rig:cw'),

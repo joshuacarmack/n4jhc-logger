@@ -437,7 +437,11 @@ function rigGroup() { return modeGroup(S.state.station.mode); }
 function renderRig() {
   const r = S.state.rig;
   const el = $('rigStatus');
-  if (!r.enabled) { el.textContent = 'No radio'; el.className = 'rig-status off'; }
+  const w = S.state.wsjtx;
+  if (!r.enabled && w && w.enabled) {
+    el.textContent = w.heard ? `WSJT-X ${w.dialKhz ? w.dialKhz.toFixed(1) + ' kHz ' : ''}${w.mode || ''}` : (w.listening ? 'WSJT-X: waiting' : `WSJT-X: ${w.error || 'off'}`);
+    el.className = 'rig-status ' + (w.heard ? 'on' : w.listening ? 'off' : 'bad');
+  } else if (!r.enabled) { el.textContent = 'No radio'; el.className = 'rig-status off'; }
   else if (r.connected) {
     el.textContent = `IC-7300 ${r.freqKhz ? r.freqKhz.toFixed(1) + ' kHz' : ''} ${r.mode || ''}${r.sending ? ' · SENDING' : ''}`;
     el.className = 'rig-status ' + (r.sending ? 'sending' : 'on');
@@ -490,7 +494,31 @@ function renderKeyer() {
   renderSendBar();
 }
 
+function renderWsjtxSetup() {
+  const w = S.state.wsjtx;
+  const set = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v ?? ''; };
+  $('wEnabled').checked = w.enabled; $('wFollow').checked = w.follow;
+  set('wPort', w.port); set('wGroup', w.group);
+  let text;
+  let kind = 'muted';
+  if (!w.enabled) text = 'Off.';
+  else if (!w.listening) { text = w.error || 'Not listening yet'; kind = 'status bad'; }
+  else if (w.heard) {
+    text = `Hearing ${w.app || 'WSJT-X'}${w.version ? ' ' + w.version : ''} on UDP ${w.port}` + (w.dialKhz ? `: ${w.dialKhz.toFixed(1)} kHz ${w.mode || ''}` : '') + (w.specialOp ? ` · activity: ${w.specialOp}` : '');
+    kind = 'status good';
+  } else text = `Listening on UDP ${w.port}${w.group ? ` (group ${w.group})` : ''}. Nothing heard from WSJT-X yet.`;
+  $('wState').textContent = text;
+  $('wState').className = kind;
+  const warns = [];
+  if (w.enabled && w.eventBansWsjt) warns.push(`${w.contestName} does not allow FT8, FT4 or other WSJT modes. Contacts WSJT-X sends are still logged, but score nothing and are left out of the Cabrillo file.`);
+  if (w.enabled && w.heard && w.fieldDayMode === false && !w.eventBansWsjt) warns.push(`WSJT-X is not in ARRL Field Day mode (activity: ${w.specialOp || 'none'}), so contacts arrive without class and section and can't be logged. Settings › Advanced › Special operating activity › ARRL Field Day.`);
+  $('wWarn').textContent = warns.join(' ');
+  $('wWarn').classList.toggle('hidden', !warns.length);
+  $('wLog').innerHTML = w.log.map((e) => `<div class="status ${esc(e.kind || '')}" style="font-size:14px">${utc(new Date(e.at).toISOString())} ${esc(e.text)}</div>`).join('');
+}
+
 async function renderRigSetup() {
+  renderWsjtxSetup();
   const r = S.state.rig;
   const set = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v ?? ''; };
   $('rEnabled').checked = r.enabled; $('rFollow').checked = r.follow;
@@ -1047,6 +1075,12 @@ function wire() {
   $('rWpm').addEventListener('change', () => rigSet(() => ({ wpm: Math.max(6, Math.min(48, Number($('rWpm').value) || 22)) })));
   $('rBreakIn').addEventListener('change', () => rigSet(() => ({ breakIn: $('rBreakIn').value })));
   $('btnRigPorts').addEventListener('click', () => refreshPorts());
+  const wsjtxSet = (patch) => guarded(async () => { await call(api.setWsjtx(patch())); await refresh(); renderWsjtxSetup(); })();
+  $('wEnabled').addEventListener('change', () => wsjtxSet(() => ({ enabled: $('wEnabled').checked })));
+  $('wFollow').addEventListener('change', () => wsjtxSet(() => ({ follow: $('wFollow').checked })));
+  $('wPort').addEventListener('change', () => wsjtxSet(() => ({ port: Number($('wPort').value) || 2237 })));
+  $('wGroup').addEventListener('change', () => wsjtxSet(() => ({ group: $('wGroup').value })));
+  api.onWsjtx((ev) => { setStatus(ev.text, ev.kind); refresh().then(() => { if (!$('tab-setup').classList.contains('hidden')) renderWsjtxSetup(); }).catch(() => {}); });
   $('btnSaveMacros').addEventListener('click', guarded(async () => {
     const list = S.state.macros.map((m) => ({ ...m }));
     $('macroEdit').querySelectorAll('input[data-m]').forEach((el) => { list[Number(el.dataset.m)][el.dataset.k] = el.dataset.k === 'cw' ? el.value.toUpperCase() : el.value; });

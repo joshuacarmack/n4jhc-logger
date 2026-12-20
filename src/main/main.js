@@ -26,6 +26,8 @@ const { startControlServer } = require('./control-server');
 const { checkForUpdate, REPO } = require('./update-check');
 const APP_VERSION = require('../../package.json').version;
 const { startAdminServer } = require('../net/admin-server');
+const { WsjtxListener, DEFAULT_PORT: WSJTX_PORT, SPECIAL_OPS, FIELD_DAY_OP } = require('../rig/wsjtx');
+const { logWsjtxQso } = require('../rig/wsjtx-log');
 
 const BACKUP_EVERY_MS = 10 * 60 * 1000;
 const UNLOCK_MS = 15 * 60 * 1000;
@@ -43,6 +45,8 @@ let rig = null;
 let rigTimer = null;
 let rigState = { connected: false, freqHz: null, mode: null, error: null, sendingUntil: 0 };
 let entryCall = '';
+let wsjtx = null;
+let wsjtxLog = []; // last few WSJT-X results, newest first
 let controlServer = null;
 let adminServer = null;
 let adminError = null;
@@ -68,6 +72,11 @@ function network() {
 
 function rigConfig() {
   return { enabled: false, port: '', baud: 19200, address: '94', wpm: 25, follow: true, breakIn: 'semi', ...store.getMeta('rig', {}) };
+}
+
+// WSJT-X/JTDX over UDP. Each station's own; no settings password needed.
+function wsjtxConfig() {
+  return { enabled: false, port: WSJTX_PORT, group: '', follow: true, ...store.getMeta('wsjtx', {}) };
 }
 
 function macros() {
@@ -224,6 +233,7 @@ function state() {
     operators: operators(),
     network: networkState(),
     rig: rigView(),
+    wsjtx: wsjtxView(),
     macros: macros(),
     control: { port: controlServer ? controlServer.port : null, token: authStatus().unlocked ? controlToken() : '' },
     auth: authStatus(),
@@ -527,6 +537,65 @@ async function connectRig() {
   watch();
 }
 
+// ---- WSJT-X ----------------------------------------------------------------
+function wsjtxView() {
+  const cfg = wsjtxConfig();
+  const st = wsjtx ? wsjtx.state : { listening: false, error: null, lastHeard: 0, status: null };
+  const heard = st.lastHeard && Date.now() - st.lastHeard < 35000;
+  const status = heard ? st.status : null;
+  const rules = rulesFor(event());
+  const banned = rules.bannedModes || [];
+  return {
+    enabled: cfg.enabled, port: cfg.port, group: cfg.group, follow: cfg.follow,
+    listening: st.listening, error: st.error, heard: Boolean(heard), lastHeard: st.lastHeard || 0, app: st.app || '', version: st.version || '',
+    dialKhz: status ? status.dialKhz : null, mode: status ? status.mode : null,
+    specialOp: status && status.specialOp != null ? SPECIAL_OPS[status.specialOp] || String(status.specialOp) : null,
+    fieldDayMode: status ? status.specialOp === FIELD_DAY_OP : null,
+    eventBansWsjt: ['FT8', 'FT4'].every((m) => banned.includes(m)),
+    contestName: rules.name,
+    log: wsjtxLog,
+  };
+}
+
+function wsjtxNote(res) {
+  wsjtxLog = [{ at: Date.now(), text: res.text, kind: res.kind }, ...wsjtxLog].slice(0, 8);
+  if (win && !win.isDestroyed()) win.webContents.send('wsjtx:event', { text: res.text, kind: res.kind });
+}
+
+function onWsjtxQso(q) {
+  const rules = rulesFor(event());
+  let res;
+  try {
+    res = logWsjtxQso(store, q, { station: station(), bannedModes: rules.bannedModes || [], contestName: rules.name });
+  } catch (err) {
+    res = { logged: false, kind: 'bad', text: `WSJT-X: ${q.call || 'a QSO'} was not logged: ${err.message}` };
+  }
+  if (res.duplicate) return;
+  wsjtxNote(res);
+  if (res.logged) { changed(); notifyRenderer(); }
+}
+
+function onWsjtxStatus(s) {
+  const cfg = wsjtxConfig();
+  // The radio's own CI-V link wins when it is connected and following.
+  if (!cfg.follow || !s.dialKhz || (rigState.connected && rigConfig().follow)) return;
+  const me = station();
+  const band = bandForFreq(s.dialKhz) || me.band;
+  const mode = MODES.some((m) => m.id === s.mode) ? s.mode : me.mode;
+  if (band !== me.band || mode !== me.mode) { store.setMeta('station', { ...me, band, mode }); notifyRenderer(); }
+}
+
+async function applyWsjtx() {
+  if (wsjtx) { wsjtx.stop(); wsjtx = null; }
+  const cfg = wsjtxConfig();
+  if (!cfg.enabled) return;
+  const l = new WsjtxListener({ port: Number(process.env.N4JHC_WSJTX_PORT) || cfg.port, group: cfg.group });
+  l.on('qso', onWsjtxQso);
+  l.on('status', onWsjtxStatus);
+  wsjtx = l;
+  await l.start();
+}
+
 function macroContext(call) {
   const ev = event();
   const st = station();
@@ -610,6 +679,25 @@ function registerIpc() {
     else if (patch.breakIn !== undefined && rig && Object.keys(patch).length === 1) rig.breakIn = next.breakIn;
     else await connectRig();
     return rigView();
+  });
+  handle('settings:wsjtx', async (patch) => {
+    const next = { ...wsjtxConfig() };
+    if (patch.enabled !== undefined) next.enabled = Boolean(patch.enabled);
+    if (patch.follow !== undefined) next.follow = Boolean(patch.follow);
+    if (patch.port !== undefined) {
+      const port = Number(patch.port);
+      if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Port should be a number from 1024 to 65535');
+      if ([47811, 47812, 47813, 47820].includes(port)) throw new Error(`Port ${port} is used by the logger itself`);
+      next.port = port;
+    }
+    if (patch.group !== undefined) {
+      const g = String(patch.group).trim();
+      if (g && !/^2(2[4-9]|3\d)\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(g)) throw new Error('Multicast group should look like 224.0.0.1, or leave it empty');
+      next.group = g;
+    }
+    store.setMeta('wsjtx', next);
+    await applyWsjtx();
+    return wsjtxView();
   });
   handle('rig:wpm', async (delta) => {
     // Speed up/down is an operating control, so it is not locked.
@@ -858,6 +946,7 @@ app.whenReady().then(() => {
   setTimeout(() => runUpdateCheck().catch(() => {}), 20000);
   setInterval(() => runUpdateCheck().catch(() => {}), UPDATE_EVERY_MS);
   connectRig();
+  applyWsjtx().catch((err) => console.error('wsjtx:', err.message));
   setInterval(() => { if (rigState.sendingUntil && rigState.sendingUntil < Date.now()) { rigState = { ...rigState, sendingUntil: 0, sendQueue: [] }; sendRigState(); } }, 500);
   startControlServer({
     port: Number(process.env.N4JHC_CONTROL_PORT) || 47820,
@@ -885,6 +974,7 @@ app.on('before-quit', () => {
   clearInterval(backupTimer);
   if (uploader) uploader.stop();
   if (rig) rig.close().catch(() => {});
+  if (wsjtx) wsjtx.stop();
   if (controlServer) controlServer.close();
   if (adminServer) adminServer.close();
   if (sync) sync.stop();
