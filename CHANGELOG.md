@@ -1,0 +1,41 @@
+# Changelog
+
+What changed in each release of N4JHC Logger. The release job copies a
+version's section into its GitHub Release, and the app shows it in the update
+notice, so write for operators: what they will notice, in plain words.
+
+To release: add your changes under **Unreleased** as you go. When releasing,
+rename that heading to the new version and date (`## 0.1.4 - 2026-12-21`),
+bump `version` in package.json to match, and run the release workflow.
+
+## Unreleased
+
+- Each release now lists what changed, and the app's update notice shows it ("What's new").
+
+## 0.1.3 - 2026-12-20
+
+- Windows (installed copy): new versions download in the background and install when you click Restart and install, or when the logger closes. Never while operating.
+- Setup › Updates: choose whether a downloaded update installs when the logger closes.
+
+## 0.1.2 - 2026-12-20
+
+- The app tells you when a newer version is on GitHub (checks quietly, only when the internet works). Download opens the release page; Later hides it until the next version.
+- Setup › Updates: see this station's version, check now, or turn checks off.
+
+## 0.1.1 - 2026-12-20
+
+- IC-7300: the logger turns on the radio's break-in (BK-IN) before keying CW, so it transmits instead of only playing sidetone. Setup › Radio › Break-in: semi (default), full, or leave as set on the radio.
+- Network admin page: a read-only web page with every station, the connection mesh, sync traffic and a security log.
+- Radio settings no longer need the settings password.
+
+## 0.1.0 - 2026-12-20
+
+First release.
+
+- ARRL Field Day and Winter Field Day (WFDA 2027 rules), each with its own log.
+- 4–5 stations sync over wifi with no main station; logs catch up after a drop.
+- Sections grid, offline ARRL section map, big needed-sections window.
+- Call parking (`//`), dupe checking, band plan warnings, rate meter.
+- IC-7300: F1–F8 CW messages and voice memories, Enter sends (CW), sending bar, Stream Deck buttons.
+- Bonus/objective checklist with proof notes, printable submission summary.
+- ADIF and Cabrillo export, public dashboard upload.

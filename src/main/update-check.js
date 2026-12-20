@@ -25,6 +25,14 @@ function compareVersions(a, b) {
   return x.pre > y.pre ? 1 : -1;
 }
 
+// The "What's new" part of a release's notes (the CHANGELOG section the release
+// job puts first), as plain text.
+function whatsNew(body) {
+  const text = String(body || '').replace(/\r\n/g, '\n');
+  const m = /^##\s+What's new[^\n]*\n([\s\S]*?)(?=^##\s|$(?![\s\S]))/m.exec(text);
+  return (m ? m[1] : '').trim().slice(0, 3000);
+}
+
 // Returns { reached, update }: reached is false when GitHub could not be asked
 // (offline, timeout, error); update is { version, url, name, publishedAt } or null.
 async function checkForUpdate(currentVersion, { fetchImpl = globalThis.fetch, timeoutMs = 10000 } = {}) {
@@ -49,10 +57,10 @@ async function checkForUpdate(currentVersion, { fetchImpl = globalThis.fetch, ti
     // Only ever hand the UI a link on this repository's release pages.
     const url = String(rel.html_url || '');
     const safeUrl = url.startsWith(`https://github.com/${REPO}/releases/`) ? url : `https://github.com/${REPO}/releases/latest`;
-    return { reached: true, update: { version: rel.tag_name.replace(/^v/i, ''), url: safeUrl, name: rel.name || rel.tag_name, publishedAt: rel.published_at || null } };
+    return { reached: true, update: { version: rel.tag_name.replace(/^v/i, ''), url: safeUrl, name: rel.name || rel.tag_name, publishedAt: rel.published_at || null, notes: whatsNew(rel.body) } };
   } catch {
     return { reached: false, update: null };
   }
 }
 
-module.exports = { compareVersions, checkForUpdate, LATEST_URL, REPO };
+module.exports = { compareVersions, checkForUpdate, whatsNew, LATEST_URL, REPO };

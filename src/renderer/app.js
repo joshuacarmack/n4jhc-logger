@@ -613,6 +613,12 @@ async function bumpWpm(d) {
   try { const w = await call(api.rigWpm(d)); $('wpmVal').textContent = w; $('kWpmVal').textContent = w; S.state.rig.wpm = w; } catch (err) { setStatus(err.message, 'bad'); }
 }
 
+// Changelog text (markdown bullets) as a short list.
+function notesHtml(text) {
+  const items = String(text || '').split('\n').map((l) => l.trim()).filter(Boolean);
+  return '<ul>' + items.map((l) => `<li>${esc(l.replace(/^[-*]\s+/, '')).replace(/`([^`]+)`/g, '<code>$1</code>')}</li>`).join('') + '</ul>';
+}
+
 function renderUpdate() {
   const u = S.state.update;
   const a = u && u.available;
@@ -626,6 +632,12 @@ function renderUpdate() {
     html = u.dismissed === d.version ? '' : `<span class="msg">Downloading N4JHC Logger ${esc(d.version)} in the background… ${d.percent || 0}%</span><button id="uLater">Hide</button>`;
   } else if (a && u.dismissed !== a.version) {
     html = `<span class="msg"><b>N4JHC Logger ${esc(a.version)} is out</b> (this station has ${esc(u.current)}). Install it between contests: the log is kept.</span><button id="uDownload" class="primary">Download</button><button id="uLater">Later</button>`;
+  }
+  const notesVersion = (d && d.version) || (a && a.version);
+  if (html && a && a.notes && notesVersion === a.version) {
+    html = html.replace('<span class="msg">', '<span class="msg">').replace(/(<button id="uLater")/, '<button id="uNotes">What\'s new</button>$1');
+    if (!/uLater/.test(html)) html += '<button id="uNotes">What\'s new</button>';
+    if (S.showNotes) html += `<div class="notes">${notesHtml(a.notes)}</div>`;
   }
   bar.classList.toggle('hidden', !html);
   if (html && bar.innerHTML !== html) bar.innerHTML = html;
@@ -953,6 +965,7 @@ function wire() {
   $('logFind').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); $('logFind').value = ''; runFind().then(renderLog); F.call.focus(); } else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); } });
   $('btnBigNeeded').addEventListener('click', () => api.openNeeded());
   $('updateBar').addEventListener('click', async (e) => {
+    if (e.target.closest('#uNotes')) { S.showNotes = !S.showNotes; renderUpdate(); return; }
     if (e.target.closest('#uDownload')) await call(api.openUpdate());
     else if (e.target.closest('#uInstall')) { if (window.confirm('Close the logger, install the update and start it again? The log is kept.')) await call(api.installUpdate()); }
     else if (e.target.closest('#uLater')) { const u = S.state.update; await call(api.dismissUpdate((u.download && u.download.version) || u.available.version)); await refresh(); }
