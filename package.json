@@ -39,13 +39,43 @@
       "target": [
         "nsis",
         "portable"
-      ]
+      ],
+      "signAndEditExecutable": false
     },
     "mac": {
       "target": [
-        "dmg"
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "universal"
+          ]
+        }
       ],
-      "category": "public.app-category.utilities"
+      "category": "public.app-category.utilities",
+      "identity": "-",
+      "artifactName": "N4JHC-Logger-${version}-mac.${ext}"
+    },
+    "npmRebuild": false,
+    "directories": {
+      "output": "dist"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false,
+      "artifactName": "N4JHC-Logger-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "N4JHC-Logger-Portable-${version}.${ext}"
+    },
+    "dmg": {
+      "artifactName": "N4JHC-Logger-${version}-mac.${ext}"
     }
   }
 }
