@@ -88,7 +88,7 @@ The log is a SQLite file in the app's data folder (`%APPDATA%\n4jhc-logger` on W
 | Esc | Stop the radio sending; otherwise clear the entry line, or cancel an edit |
 | F1 to F8 | Send CW message, or play voice memory T1 to T8 in phone |
 | PgUp / PgDn | Keyer speed up or down 2 WPM (CW) |
-| Enter (CW, radio connected) | Enter sends messages: empty call box sends CQ; a partial call with `?` (like `K4?`) sends it as typed; a call sends their call and our exchange and jumps to Class; a full exchange logs and sends TU. Turn off on the Keyer tab. |
+| Enter (CW, radio connected) | Enter sends messages: empty call box sends CQ; a partial call with `?` (like `K4?`) sends it as typed, then the `?` is cleared from the box (the `?` button left of the call box does the same with a click); a call sends their call and our exchange and jumps to Class; a full exchange logs and sends TU. Turn off on the Keyer tab. |
 | `//` or F12 | Park the call being typed |
 | Alt+1 to Alt+9 | Recall a parked call (what you were typing gets parked) |
 | Click a log row | Edit that QSO (the Find box above the log searches the whole log); edits and deletes reach every station |

@@ -570,8 +570,36 @@ function fillFreqFromRig() {
 
 async function runMacro(n, callText) {
   try {
-    const res = await call(api.rigMacro(n, (callText ?? F.call.value).trim().toUpperCase()));
+    const text = (callText ?? F.call.value).trim().toUpperCase();
+    const res = await call(api.rigMacro(n, text));
     setStatus(res.kind === 'cw' ? `Sending: ${res.sent}` : `Playing voice memory ${res.sent}`, 'good');
+    if (res.kind === 'cw' && text.includes('?') && String(res.sent).includes(text)) clearPartialMark();
+    return true;
+  } catch (err) { setStatus(err.message, 'bad'); return false; }
+}
+
+// Once a partial like "K4?" has gone out, take the ? back off so the box
+// holds just the letters copied so far, ready for the rest of the call.
+function clearPartialMark() {
+  if (!F.call.value.includes('?')) return;
+  F.call.value = F.call.value.replace(/\?/g, '').trim();
+  F.call.focus();
+  F.call.setSelectionRange(F.call.value.length, F.call.value.length);
+  F.call.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+// The ? button beside the call box: send what is typed so far plus a ?.
+async function sendPartial() {
+  const part = F.call.value.replace(/\?/g, '').trim().toUpperCase();
+  F.call.focus();
+  if (!part) { setStatus('Type the part of the call you have first', 'warn'); return false; }
+  const r = S.state.rig;
+  if (!r.enabled || !r.connected) { setStatus('Radio not connected', 'bad'); return false; }
+  if (rigGroup() !== 'CW') { setStatus('The ? button sends CW; switch the mode to CW', 'warn'); return false; }
+  try {
+    const res = await call(api.rigCw(`${part}?`));
+    setStatus(`Sending: ${res?.sent || part + '?'}`, 'good');
+    clearPartialMark();
     return true;
   } catch (err) { setStatus(err.message, 'bad'); return false; }
 }
@@ -829,6 +857,8 @@ function wire() {
   $('btnCancelEdit').addEventListener('click', () => { clearEntry(); setStatus(''); });
 
   // Space moves between exchange fields, as in most contest loggers.
+  $('btnPartial').addEventListener('mousedown', (e) => e.preventDefault());
+  $('btnPartial').addEventListener('click', () => sendPartial());
   F.call.addEventListener('keydown', (e) => { if (e.key === ' ') { e.preventDefault(); F.cls.focus(); F.cls.select(); } });
   F.cls.addEventListener('keydown', (e) => { if (e.key === ' ') { e.preventDefault(); F.section.focus(); F.section.select(); } });
 
