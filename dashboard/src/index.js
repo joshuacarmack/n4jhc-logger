@@ -219,6 +219,11 @@ async function handleStats(env, url) {
     gotaBonus,
     bonusLines: Array.isArray(settings.bonus_lines) ? settings.bonus_lines : [],
     score: qsoPoints * powerMult + bonus,
+    // Winter Field Day: power_mult carries (objective multipliers + 1), bonus is 0.
+    contest: settings.contest || (event.startsWith('WFD') ? 'WFD' : 'ARRL-FD'),
+    contestName: settings.contest_name || '',
+    om: Number(settings.om) || 0,
+    objectiveLines: Array.isArray(settings.objective_lines) ? settings.objective_lines : [],
     eventInfo: {
       call: settings.call || '', gotaCall: settings.gota_call || '', class: settings.class || '',
       section: settings.section || '', club: settings.club || '',

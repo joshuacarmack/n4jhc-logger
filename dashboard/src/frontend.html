@@ -268,7 +268,7 @@ nav {
 <nav>
   <span class="callsign">W4TRC</span>
   <span class="nav-sep">|</span>
-  <span style="color:var(--muted);font-size:0.85rem">Field Day Dashboard <span id="event-name"></span></span>
+  <span style="color:var(--muted);font-size:0.85rem"><span class="nav-title">Field Day Dashboard</span> <span id="event-name"></span></span>
   <div class="status">
     <div class="dot" id="dot"></div>
     <span id="updated-time">Connecting…</span>
@@ -351,7 +351,7 @@ nav {
     <!-- Sections -->
     <div class="card full">
       <div class="card-title">
-        <span>ARRL / RAC Sections — <span id="sec-fraction">0 / 86</span> worked</span>
+        <span><span id="sec-title">ARRL / RAC Sections</span> — <span id="sec-fraction">0 / 86</span> worked</span>
         <button class="needed-btn" id="needed-btn" onclick="toggleNeeded()">Show Needed</button>
       </div>
       <div class="sec-groups" id="sec-groups"></div>
@@ -378,10 +378,15 @@ var SECTIONS = {
        "NTX","OK","STX","WTX",
        "NC","SC","VA","WV"],
   CANADA: ["AB","BC","GH","MB","NB","NL","NS","ONE","ONN","ONS","PE","QC","SK","TER"],
+  MEXICO: ["MX"],   // Winter Field Day only
   DX: ["DX"]
 };
+var isWFD = false;
+function sectionGroups() {
+  return Object.keys(SECTIONS).filter(function(g) { return isWFD || g !== 'MEXICO'; });
+}
 
-var TOTAL_SECTIONS = Object.values(SECTIONS).reduce(function(a, b) { return a + b.length; }, 0);
+function totalSections() { return sectionGroups().reduce(function(a, g) { return a + SECTIONS[g].length; }, 0); }
 
 var BAND_COLORS = {
   "160m":"#ef4444","80m":"#f97316","60m":"#eab308","40m":"#22c55e",
@@ -543,10 +548,10 @@ function renderSections(worked, newSections) {
   lastWorked = worked;
   var container = document.getElementById('sec-groups');
   var html = '';
-  for (var group in SECTIONS) {
+  sectionGroups().forEach(function(group) {
     var list = SECTIONS[group];
     var filtered = showNeeded ? list.filter(function(s) { return !worked.has(s); }) : list;
-    if (showNeeded && filtered.length === 0) continue;
+    if (showNeeded && filtered.length === 0) return;
     html += '<div>';
     html += '<div class="sec-group-label">' + group + '</div>';
     html += '<div class="sec-wrap">';
@@ -557,7 +562,7 @@ function renderSections(worked, newSections) {
       html += '<span class="' + cls + '">' + s + '</span>';
     }
     html += '</div></div>';
-  }
+  });
   container.innerHTML = html;
 }
 
@@ -609,6 +614,19 @@ function renderScore(d) {
   if (info.call || info.class) {
     html += '<div class="kv-sub" style="padding:0 0 4px">' + esc([info.call, info.class, info.section].filter(Boolean).join(' · ')) +
             (info.gotaCall ? ' · GOTA ' + esc(info.gotaCall) : '') + '</div>';
+  }
+  if (isWFD) {
+    // WFD: QSO points x (objective multipliers + 1). No bonus points, no GOTA.
+    html += kv('QSO points', n0(d.qsoPoints));
+    html += kv('Objectives', '×' + mult);
+    var obj = d.objectiveLines || [];
+    for (var j = 0; j < obj.length; j++) {
+      html += '<div class="kv-sub">' + esc(obj[j].label) + ' · ' + n0(obj[j].om) + '</div>';
+    }
+    if (obj.length) html += '<div class="kv-sub">+1 base</div>';
+    html += kv('Claimed score', n0(d.score), 'total');
+    document.getElementById('score-breakdown').innerHTML = html;
+    return;
   }
   html += kv('QSO points', n0(d.qsoPoints));
   html += kv('Power multiplier', '×' + mult);
@@ -665,7 +683,10 @@ async function fetchStats() {
     if (!res.ok) throw new Error('HTTP ' + res.status);
     var d = await res.json();
 
-    if (d.event) document.getElementById('event-name').textContent = '· ' + d.event.replace(/^FD/, '');
+    isWFD = d.contest === 'WFD';
+    if (d.event) document.getElementById('event-name').textContent = '· ' + d.event.replace(/^W?FD/, '');
+    document.querySelector('.nav-title').textContent = isWFD ? 'Winter Field Day Dashboard' : 'Field Day Dashboard';
+    document.getElementById('sec-title').textContent = isWFD ? 'ARRL / RAC Sections + MX' : 'ARRL / RAC Sections';
     document.getElementById('total').textContent = Number(d.total).toLocaleString();
     document.getElementById('rate-hour').textContent = d.rateLastHour != null ? d.rateLastHour : '—';
     document.getElementById('rate-10').textContent = d.rateLast10 != null ? d.rateLast10 : '—';
@@ -685,7 +706,7 @@ async function fetchStats() {
     prevWorked = worked;
 
     document.getElementById('sec-count').textContent = worked.size;
-    document.getElementById('sec-fraction').textContent = worked.size + ' / ' + TOTAL_SECTIONS;
+    document.getElementById('sec-fraction').textContent = worked.size + ' / ' + totalSections();
 
     renderBands(d.byBand || []);
     renderOperators(d.byOperator || []);
@@ -713,7 +734,7 @@ setInterval(fetchStats, 10000);
 // One shape per ARRL/RAC section, served by this Worker (/geo/sections.geojson,
 // the same file the logger draws offline). No tiles, no third-party requests.
 var mapWorked = new Set();
-var sectionLayer = null;
+var sectionLayer = null, mexicoLayer = null;
 
 function featureSections(f) { return f.properties.sections || [f.properties.code]; }
 
@@ -735,10 +756,16 @@ function geoTooltip(f) {
 function updateMap(worked) {
   mapWorked = worked;
   if (sectionLayer) sectionLayer.setStyle(geoStyle);
+  if (mexicoLayer) {
+    if (isWFD && !sectionMap.hasLayer(mexicoLayer)) { mexicoLayer.addTo(sectionMap); sectionMap.fitBounds([[14, -126], [58, -58]]); }
+    if (!isWFD && sectionMap.hasLayer(mexicoLayer)) { sectionMap.removeLayer(mexicoLayer); sectionMap.fitBounds([[24, -126], [58, -58]]); }
+    mexicoLayer.setStyle(geoStyle);
+  }
 }
 
 var sectionMap = L.map('section-map', { zoomSnap: 0.25, attributionControl: false });
 sectionMap.fitBounds([[24, -126], [58, -58]]);
+
 
 fetch('/geo/sections.geojson').then(function(r){ return r.json(); }).then(function(geo) {
   sectionLayer = L.geoJSON(geo, {
@@ -750,6 +777,19 @@ fetch('/geo/sections.geojson').then(function(r){ return r.json(); }).then(functi
   updateMap(lastWorked);
 }).catch(function(e) {
   console.warn('Section map load failed:', e);
+});
+
+// Mexico counts as a section (MX) in Winter Field Day; shown only then.
+fetch('/geo/mexico.geojson').then(function(r){ return r.json(); }).then(function(geo) {
+  mexicoLayer = L.geoJSON(geo, {
+    style: geoStyle,
+    onEachFeature: function(f, layer) {
+      layer.bindTooltip(function(){ return geoTooltip(f); }, { sticky: true });
+    }
+  });
+  updateMap(lastWorked);
+}).catch(function(e) {
+  console.warn('Mexico map load failed:', e);
 });
 </script>
 </body>
