@@ -486,6 +486,7 @@ function renderKeyer() {
   $('kWpmBox').classList.toggle('hidden', g !== 'CW');
   $('kFreeBox').classList.toggle('hidden', g !== 'CW');
   $('kWpmVal').textContent = r.wpm;
+  if (document.activeElement !== $('kEsm')) $('kEsm').checked = S.state.station.esm !== false;
 }
 
 async function renderRigSetup() {
@@ -542,11 +543,41 @@ function fillFreqFromRig() {
   F.freq.value = r.freqKhz.toFixed(1).replace(/\.0$/, '');
 }
 
-async function runMacro(n) {
+async function runMacro(n, callText) {
   try {
-    const res = await call(api.rigMacro(n, F.call.value.trim().toUpperCase()));
+    const res = await call(api.rigMacro(n, (callText ?? F.call.value).trim().toUpperCase()));
     setStatus(res.kind === 'cw' ? `Sending: ${res.sent}` : `Playing voice memory ${res.sent}`, 'good');
-  } catch (err) { setStatus(err.message, 'bad'); }
+    return true;
+  } catch (err) { setStatus(err.message, 'bad'); return false; }
+}
+
+// "Enter sends messages", N1MM style, for running in CW:
+//   empty call box          -> F1 (CQ)
+//   call with a ?  (K4?)    -> F5 (the call as typed), stay in the call box
+//   call, exchange missing  -> F6 (their call + our exchange), go to the exchange
+//   exchange complete       -> log it, then F3 (TU)
+function esmOn() {
+  const r = S.state.rig;
+  return S.state.station.esm !== false && r.enabled && r.connected && rigGroup() === 'CW' && !S.editing;
+}
+
+async function enterPressed() {
+  if (!esmOn()) return submit();
+  const callText = F.call.value.trim().toUpperCase();
+  const active = document.activeElement;
+  if (!callText) return runMacro(1);
+  if (callText.includes('?')) return runMacro(5, callText);
+  const next = !F.cls.value.trim() ? F.cls : !F.section.value.trim() ? F.section : null;
+  if (next) {
+    if (active === F.call || active === F.band || active === F.mode || active === F.freq) await runMacro(6, callText);
+    next.focus(); next.select();
+    return;
+  }
+  if (await submit()) {
+    const logged = $('status').textContent;
+    const kind = $('status').className.replace('status', '').trim();
+    if (await runMacro(3, callText)) setStatus(`${logged} · TU sent`, kind || 'good');
+  }
 }
 
 async function stopSending() {
@@ -695,10 +726,12 @@ async function submit() {
       const banned = (S.static.bannedModes || []).includes(q.mode);
       setStatus(`Logged ${q.call} ${q.class} ${q.section} on ${q.band} ${q.mode_group}` + (dupe ? ' (dupe, 0 points)' : '') + (banned ? ` (${q.mode} is not allowed in ${S.static.contestName}: 0 points)` : '') + (fresh.size ? ` · NEW SECTION ${[...fresh].join(' ')}` : ''), dupe || banned ? 'warn' : 'good');
     }
+    return true;
   } catch (err) {
     const el = { call: F.call, class: F.cls, section: F.section }[err.field];
     if (el) { el.classList.add('field-error'); el.focus(); el.select(); }
     setStatus(err.message, 'bad');
+    return false;
   }
 }
 
@@ -764,7 +797,7 @@ function wire() {
       if (S.state.rig.sending) { stopSending(); return; }
       clearEntry(); setStatus(''); return;
     }
-    if (e.key === 'Enter' && inEntry && document.activeElement.tagName !== 'BUTTON') { e.preventDefault(); submit(); }
+    if (e.key === 'Enter' && inEntry && document.activeElement.tagName !== 'BUTTON' && document.activeElement !== $('cwFree')) { e.preventDefault(); enterPressed(); }
   });
 
   $('partials').addEventListener('click', (e) => {
@@ -880,6 +913,7 @@ function wire() {
   const showTab = (name) => document.querySelector(`#tabs [data-tab="${name}"]`).click();
   $('kButtons').addEventListener('click', (e) => { const b = e.target.closest('[data-macro]'); if (b) { runMacro(Number(b.dataset.macro)); F.call.focus(); } });
   $('kStop').addEventListener('click', () => { stopSending(); F.call.focus(); });
+  $('kEsm').addEventListener('change', async () => { await call(api.setStation({ esm: $('kEsm').checked })); await refresh(); F.call.focus(); });
   $('kWpmUp').addEventListener('click', () => bumpWpm(2));
   $('kWpmDown').addEventListener('click', () => bumpWpm(-2));
   $('kGoSetup').addEventListener('click', () => { showTab('setup'); $('rEnabled').scrollIntoView({ block: 'start' }); });

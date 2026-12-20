@@ -28,7 +28,7 @@ const { startAdminServer } = require('../net/admin-server');
 const BACKUP_EVERY_MS = 10 * 60 * 1000;
 const UNLOCK_MS = 15 * 60 * 1000;
 // Station settings any operator may change without the settings password.
-const OPEN_STATION_KEYS = new Set(['operator', 'band', 'mode', 'theme']);
+const OPEN_STATION_KEYS = new Set(['operator', 'band', 'mode', 'theme', 'esm']);
 const ROOT = path.join(__dirname, '..', '..');
 
 let store;
