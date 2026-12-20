@@ -452,7 +452,7 @@ function renderRig() {
   const cw = g === 'CW';
   $('wpmBox').classList.toggle('hidden', !cw);
   $('cwFree').classList.toggle('hidden', !cw || !r.connected);
-  $('btnRigStop').classList.toggle('hidden', !r.connected);
+  $('btnRigStop').classList.add('hidden'); // the sending bar has its own Stop
   $('wpmVal').textContent = r.wpm;
   $('rigBar').classList.toggle('hidden', !r.enabled);
   renderKeyer();
@@ -487,6 +487,7 @@ function renderKeyer() {
   $('kFreeBox').classList.toggle('hidden', g !== 'CW');
   $('kWpmVal').textContent = r.wpm;
   if (document.activeElement !== $('kEsm')) $('kEsm').checked = S.state.station.esm !== false;
+  renderSendBar();
 }
 
 async function renderRigSetup() {
@@ -528,11 +529,35 @@ async function refreshPorts() {
   if (S.state) renderRigSetup();
 }
 
+// ---- sending bar ----------------------------------------------------------
+// Times come from the main process clock; offset corrects for any drift.
+function renderSendBar() {
+  const r = S.state && S.state.rig;
+  const q = r ? (r.sendQueue || []) : [];
+  const now = Date.now() + (S.clockOffset || 0);
+  const live = q.filter((e) => e.end > now);
+  const bar = $('sendBar');
+  if (!live.length) { bar.classList.add('hidden'); clearInterval(S.sendTimer); S.sendTimer = null; return; }
+  bar.classList.remove('hidden');
+  const parts = live.map((e) => {
+    if (e.kind === 'voice') return `<span class="cur">VOICE T${e.n}${e.label ? ' · ' + esc(e.label) : ''}</span>`;
+    if (now < e.start) return `<span class="next">${esc(e.text)}</span>`;
+    const ends = e.charEnds || [];
+    let i = ends.findIndex((t) => t > now);
+    if (i < 0) i = e.text.length;
+    return `<span class="done">${esc(e.text.slice(0, i))}</span><span class="cur">${esc(e.text.slice(i, i + 1))}</span><span class="todo">${esc(e.text.slice(i + 1))}</span>`;
+  });
+  bar.innerHTML = `<span class="tx">TX</span><span class="msgs">${parts.join('<span class="sep">›</span>')}</span><button class="stop" id="sendStop" title="Stop sending (Esc)">Stop <kbd>Esc</kbd></button>`;
+  if (!S.sendTimer) S.sendTimer = setInterval(renderSendBar, 60);
+}
+
 function onRigUpdate(r) {
   if (!S.state) return;
   const before = S.state.rig;
   S.state.rig = r;
+  if (r.now) S.clockOffset = r.now - Date.now();
   renderRig();
+  renderSendBar();
   if (r.freqKhz !== before.freqKhz) fillFreqFromRig();
 }
 
@@ -920,6 +945,7 @@ function wire() {
   $('kEdit').addEventListener('click', () => { showTab('setup'); $('macroHead').scrollIntoView({ block: 'start' }); });
   $('macroBar').addEventListener('click', (e) => { const b = e.target.closest('[data-macro]'); if (b) { runMacro(Number(b.dataset.macro)); F.call.focus(); } });
   $('btnRigStop').addEventListener('click', () => { stopSending(); F.call.focus(); });
+  $('sendBar').addEventListener('click', (e) => { if (e.target.closest('#sendStop')) { stopSending(); F.call.focus(); } });
   $('wpmUp').addEventListener('click', () => bumpWpm(2));
   $('wpmDown').addEventListener('click', () => bumpWpm(-2));
   const freeCw = (el) => el.addEventListener('keydown', async (e) => {

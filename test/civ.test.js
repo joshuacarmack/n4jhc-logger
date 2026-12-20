@@ -56,3 +56,28 @@ test('macros fill in our call, class, section and theirs', () => {
   assert.equal(fillMacro(DEFAULT_MACROS[5].cw, ctx), 'K1ABC 3A TN');
   assert.equal(fillMacro('{CALL} TU', { ...ctx, call: '' }), 'TU');
 });
+
+test('cwTimeline follows real Morse timing', () => {
+  const { cwTimeline, cwDurationMs } = require('../src/rig/civ');
+  // PARIS is the standard 50-unit word (including the trailing word gap of 7).
+  assert.equal(cwTimeline('PARIS').units, 43);
+  const tl = cwTimeline('E T');
+  assert.deepEqual(tl.ends, [1, 8, 11]); // E=1, then 3+4 gap, T=3
+  assert.equal(cwDurationMs('PARIS', 20), 43 * 60);
+});
+
+test('queued CW starts when the previous message ends', async () => {
+  const { IcomRig } = require('../src/rig/icom');
+  const { FakeIc7300 } = require('./fake-ic7300');
+  const radio = new FakeIc7300();
+  const rig = new IcomRig({ path: 'FAKE', pollMs: 1000, openPort: async () => radio.port() });
+  await rig.open();
+  await rig.sendCw('CQ');
+  await rig.sendCw('TEST');
+  const [a, b] = rig.state.sendQueue;
+  assert.equal(a.text, 'CQ');
+  assert.equal(b.start, a.end);
+  await rig.stopCw();
+  assert.deepEqual(rig.state.sendQueue, []);
+  await rig.close();
+});

@@ -96,14 +96,42 @@ function cwChunks(text, size = 30) {
   return chunks;
 }
 
-// Rough sending time, for knowing when the radio is done: PARIS timing,
-// about 10 dot units per character and 7 per word gap.
+// Morse code, for working out how long text takes to send. Dot = 1 unit,
+// dash = 3, gap inside a character 1, between characters 3, between words 7.
+const MORSE = {
+  A: '.-', B: '-...', C: '-.-.', D: '-..', E: '.', F: '..-.', G: '--.', H: '....', I: '..', J: '.---',
+  K: '-.-', L: '.-..', M: '--', N: '-.', O: '---', P: '.--.', Q: '--.-', R: '.-.', S: '...', T: '-',
+  U: '..-', V: '...-', W: '.--', X: '-..-', Y: '-.--', Z: '--..',
+  0: '-----', 1: '.----', 2: '..---', 3: '...--', 4: '....-', 5: '.....', 6: '-....', 7: '--...', 8: '---..', 9: '----.',
+  '/': '-..-.', '?': '..--..', '.': '.-.-.-', ',': '--..--', '-': '-....-', ':': '---...', "'": '.----.',
+  '(': '-.--.', ')': '-.--.-', '=': '-...-', '+': '.-.-.', '"': '.-..-.', '@': '.--.-.',
+};
+
+function charUnits(c) {
+  const code = MORSE[c];
+  if (!code) return 0;
+  return [...code].reduce((n, x) => n + (x === '-' ? 3 : 1), 0) + (code.length - 1);
+}
+
+// Units at the end of each character, so a progress bar can follow the keyer.
+function cwTimeline(text) {
+  const t = String(text || '').toUpperCase().replace(/\s+/g, ' ').trim();
+  const ends = [];
+  let u = 0;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (c === ' ') { u += 4; ends.push(u); continue; } // 3 already added after the last character
+    if (c === '^') { ends.push(u); continue; }
+    u += charUnits(c);
+    ends.push(u);
+    u += 3;
+  }
+  return { text: t, ends, units: Math.max(0, u - 3) };
+}
+
+// Sending time at the keyer speed: PARIS timing (1 unit = 1200 / WPM ms).
 function cwDurationMs(text, wpm) {
-  const unitMs = 1200 / (Number(wpm) || 25);
-  const t = String(text || '').trim();
-  const words = t.split(/\s+/).filter(Boolean).length;
-  const chars = t.replace(/\s+/g, '').length;
-  return Math.round((chars * 10 + Math.max(0, words - 1) * 7) * unitMs);
+  return Math.round(cwTimeline(text).units * (1200 / (Number(wpm) || 25)));
 }
 
 // Map what the radio reports to the logger's modes. Data on USB/LSB (FT8 and
@@ -120,4 +148,4 @@ function loggerMode(rigMode, currentMode, digitalModes = ['FT8', 'FT4', 'RTTY', 
   }
 }
 
-module.exports = { PRE, END, OK, NG, CMD, RIG_MODES, frame, FrameParser, decodeFreq, encodeFreq, wpmToLevel, cwChunks, cwDurationMs, loggerMode };
+module.exports = { MORSE, cwTimeline, PRE, END, OK, NG, CMD, RIG_MODES, frame, FrameParser, decodeFreq, encodeFreq, wpmToLevel, cwChunks, cwDurationMs, loggerMode };

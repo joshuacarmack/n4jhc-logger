@@ -20,7 +20,7 @@ const { SyncNode, keyId } = require('../net/sync-node');
 const { Uploader } = require('../net/uploader');
 const { IcomRig, listPorts } = require('../rig/icom');
 const { DEFAULT_MACROS, fillMacro } = require('../rig/macros');
-const { loggerMode } = require('../rig/civ');
+const { loggerMode, cwTimeline } = require('../rig/civ');
 const { bandForFreq } = require('../core/bandplan');
 const { startControlServer } = require('./control-server');
 const { startAdminServer } = require('../net/admin-server');
@@ -394,6 +394,14 @@ function rigView() {
     enabled: cfg.enabled, port: cfg.port, baud: cfg.baud, address: cfg.address, wpm: cfg.wpm, follow: cfg.follow,
     connected: rigState.connected, freqKhz: rigState.freqHz ? rigState.freqHz / 1000 : null, mode: rigState.mode,
     error: rigState.error, sending: rigState.sendingUntil > Date.now(),
+    // What the radio is keying, with each character's end time so the UI can follow along.
+    sendQueue: (rigState.sendQueue || []).filter((e) => e.end > Date.now()).map((e) => {
+      if (e.kind !== 'cw') return { ...e, label: (macros()[e.n - 1] || {}).label || '' };
+      const tl = cwTimeline(e.text);
+      const unitMs = 1200 / (Number(e.wpm) || 25);
+      return { ...e, text: tl.text, charEnds: tl.ends.map((u) => Math.round(e.start + u * unitMs)) };
+    }),
+    now: Date.now(),
   };
 }
 
@@ -756,7 +764,7 @@ app.whenReady().then(() => {
   uploader.start();
   createWindow();
   connectRig();
-  setInterval(() => { if (rigState.sendingUntil && rigState.sendingUntil < Date.now()) { rigState = { ...rigState, sendingUntil: 0 }; sendRigState(); } }, 500);
+  setInterval(() => { if (rigState.sendingUntil && rigState.sendingUntil < Date.now()) { rigState = { ...rigState, sendingUntil: 0, sendQueue: [] }; sendRigState(); } }, 500);
   startControlServer({
     port: Number(process.env.N4JHC_CONTROL_PORT) || 47820,
     token: () => controlToken(),

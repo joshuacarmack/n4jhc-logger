@@ -249,3 +249,14 @@ table.matrix tr.mine td { font-weight: 700; background: var(--tab-active); }
 .nd-secs { display: flex; flex-wrap: wrap; gap: 8px; }
 .nd-sec { font-family: var(--mono); font-size: 40px; font-weight: 800; line-height: 1; padding: 6px 12px; border: 3px solid var(--text); border-radius: 8px; min-width: 2.4ch; text-align: center; }
 .nd-sec.worked { border-color: var(--line-soft); color: var(--zero); font-weight: 400; }
+
+/* Sending bar: the text the radio is keying, characters lit as they go out */
+.sendbar { display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 6px 10px; border: var(--border-w) solid var(--bad); border-radius: 8px; background: var(--bg); overflow: hidden; }
+.sendbar .tx { flex: none; background: var(--bad); color: #fff; font-weight: 800; font-size: 13px; padding: 2px 8px; border-radius: 4px; letter-spacing: 0.05em; }
+.sendbar .msgs { font-family: var(--mono); font-size: 24px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; letter-spacing: 0.04em; }
+.sendbar .done { color: var(--bad); }
+.sendbar .cur { background: var(--bad); color: #fff; border-radius: 3px; }
+.sendbar .todo { color: var(--muted); }
+.sendbar .next { color: var(--muted); font-weight: 400; }
+.sendbar .sep { color: var(--line); margin: 0 8px; }
+.sendbar .stop { flex: none; }

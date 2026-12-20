@@ -44,7 +44,7 @@ class IcomRig extends EventEmitter {
     this.queue = [];
     this.waiting = null;
     this.port = null;
-    this.state = { connected: false, freqHz: null, mode: null, error: null, sendingUntil: 0 };
+    this.state = { connected: false, freqHz: null, mode: null, error: null, sendingUntil: 0, sendQueue: [] };
   }
 
   async open() {
@@ -140,12 +140,19 @@ class IcomRig extends EventEmitter {
       const r = await this._command(civ.CMD.SEND_CW, null, [...Buffer.from(c, 'ascii')]);
       if (!r || !r.ok) ok = false;
     }
-    this._set({ sendingUntil: Date.now() + civ.cwDurationMs(chunks.join(' '), this.wpm || 25) });
+    // The radio queues text sent while it is still keying, so this starts when the last ends.
+    const now = Date.now();
+    const sentText = chunks.join(' ');
+    const wpm = this.wpm || 25;
+    const start = Math.max(now, this.state.sendingUntil || 0);
+    const end = start + civ.cwDurationMs(sentText, wpm);
+    const sendQueue = [...(this.state.sendQueue || []).filter((e) => e.end > now), { kind: 'cw', text: sentText, wpm, start, end }];
+    this._set({ sendingUntil: ok ? end : this.state.sendingUntil, sendQueue: ok ? sendQueue : this.state.sendQueue });
     return ok;
   }
 
   async stopCw() {
-    this._set({ sendingUntil: 0 });
+    this._set({ sendingUntil: 0, sendQueue: [] });
     // Drop anything still queued to send.
     this.queue = this.queue.filter((q) => { if (q.cmd === civ.CMD.SEND_CW) { q.resolve(null); return false; } return true; });
     return this._command(civ.CMD.SEND_CW, null, [0xff]);
@@ -155,7 +162,8 @@ class IcomRig extends EventEmitter {
   async playVoice(n) {
     const m = Math.max(0, Math.min(8, Number(n) || 0));
     const r = await this._command(civ.CMD.VOICE, 0x00, [m]);
-    this._set({ sendingUntil: m ? Date.now() + 4000 : 0 });
+    const now = Date.now();
+    this._set({ sendingUntil: m ? now + 4000 : 0, sendQueue: m ? [{ kind: 'voice', n: m, start: now, end: now + 4000 }] : [] });
     return Boolean(r && r.ok);
   }
 
