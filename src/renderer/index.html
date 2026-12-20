@@ -29,6 +29,7 @@
     <button id="btnTheme" class="theme-toggle" title="Switch between the high-contrast day theme and the dim night theme">Night</button>
   </header>
 
+  <div id="updateBar" class="updatebar hidden"></div>
   <section class="entry" id="entry">
     <div class="entry-row">
       <label class="f-call">Call<input id="fCall" autocomplete="off" spellcheck="false"></label>
@@ -222,6 +223,9 @@
         <h3>Stream Deck</h3>
         <p class="muted">Buttons on a Stream Deck (or anything that can open a web address) can send messages while the logger runs. In the Stream Deck app, use the <b>Website</b> action with <b>GET request in background</b> ticked, or a Web Requests plugin, and paste one of these addresses. They only work from this computer. A simpler option: a <b>Hotkey</b> action that presses F1–F8 while the logger is in front.</p>
         <div id="deckLinks" class="deck-links"></div>
+        <h3>Updates</h3>
+        <p><label class="inline"><input type="checkbox" id="uChecks"> Check GitHub for new versions</label> <button id="uCheckNow">Check now</button></p>
+        <p id="uState" class="muted"></p>
         <h3>Backups and export</h3>
         <p class="muted">Every 10 minutes this station writes an ADIF copy of the whole log to the backup folder.</p>
         <p>Folder: <span id="backupDir" class="mono"></span> <button id="btnBackupDir">Change…</button> <button id="btnBackupNow">Back up now</button></p>

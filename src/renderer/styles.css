@@ -260,3 +260,7 @@ table.matrix tr.mine td { font-weight: 700; background: var(--tab-active); }
 .sendbar .next { color: var(--muted); font-weight: 400; }
 .sendbar .sep { color: var(--line); margin: 0 8px; }
 .sendbar .stop { flex: none; }
+
+/* Update notice: one slim line, never in the way of logging */
+.updatebar { display: flex; align-items: center; gap: 10px; padding: 6px 16px; background: var(--tab-active); border-bottom: var(--border-w) solid var(--accent); font-size: 14px; }
+.updatebar .msg { flex: 1; }

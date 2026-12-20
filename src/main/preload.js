@@ -46,5 +46,9 @@ contextBridge.exposeInMainWorld('logger', {
   exportSummary: call('summary:export'),
   searchQsos: call('qso:search'),
   openNeeded: call('window:needed'),
+  checkUpdate: call('update:check'),
+  dismissUpdate: call('update:dismiss'),
+  setUpdateChecks: call('update:setChecks'),
+  openUpdate: call('update:open'),
   setFullScreen: call('window:fullscreen'),
 });

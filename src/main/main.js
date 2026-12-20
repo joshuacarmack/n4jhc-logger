@@ -23,6 +23,8 @@ const { DEFAULT_MACROS, fillMacro } = require('../rig/macros');
 const { loggerMode, cwTimeline } = require('../rig/civ');
 const { bandForFreq } = require('../core/bandplan');
 const { startControlServer } = require('./control-server');
+const { checkForUpdate, REPO } = require('./update-check');
+const APP_VERSION = require('../../package.json').version;
 const { startAdminServer } = require('../net/admin-server');
 
 const BACKUP_EVERY_MS = 10 * 60 * 1000;
@@ -136,6 +138,32 @@ function eventContext() {
   return { id: eventIdFor(ev), classLetters: rules.classLetters, classHelp: rules.classHelp, extraSections: rules.extraSections };
 }
 
+// ---- update notices ----------------------------------------------------
+// A quiet look at GitHub's latest release: at startup and every 6 hours, only
+// telling the operator. Nothing is downloaded or installed by the app.
+let updateInfo = null;
+let updateLastChecked = 0;
+const UPDATE_EVERY_MS = 6 * 60 * 60 * 1000;
+
+function updateChecksOn() {
+  return !process.env.N4JHC_NO_UPDATE_CHECK && store.getMeta('update_checks', true) !== false;
+}
+
+async function runUpdateCheck(force = false) {
+  if (!force && !updateChecksOn()) return updateView();
+  const { reached, update: found } = await checkForUpdate(APP_VERSION);
+  if (!reached) return { ...updateView(), unreachable: true }; // offline: keep what we knew
+  updateLastChecked = Date.now();
+  const changed = JSON.stringify(found) !== JSON.stringify(updateInfo);
+  updateInfo = found;
+  if (changed) notifyRenderer();
+  return updateView();
+}
+
+function updateView() {
+  return { current: APP_VERSION, available: updateInfo, dismissed: store.getMeta('update_dismissed', ''), checks: updateChecksOn(), lastChecked: updateLastChecked };
+}
+
 function state() {
   const ev = event();
   const stats = buildStats(store.allQsos(), ev, claims());
@@ -157,6 +185,7 @@ function state() {
     macros: macros(),
     control: { port: controlServer ? controlServer.port : null, token: authStatus().unlocked ? controlToken() : '' },
     auth: authStatus(),
+    update: updateView(),
     recent: store.recent(100),
     stats,
   };
@@ -671,6 +700,14 @@ function registerIpc() {
     return all.filter(hit).reverse().slice(0, 300).map((q) => ({ ...q, dupe: dupes.has(q.id) }));
   });
   handle('window:needed', () => { openNeededWindow(); return true; });
+  handle('update:check', () => runUpdateCheck(true));
+  handle('update:dismiss', (version) => { store.setMeta('update_dismissed', String(version || '')); return updateView(); });
+  handle('update:setChecks', (on) => { store.setMeta('update_checks', Boolean(on)); if (on) runUpdateCheck(); return updateView(); });
+  handle('update:open', async () => {
+    const url = updateInfo && updateInfo.url.startsWith(`https://github.com/${REPO}/releases/`) ? updateInfo.url : `https://github.com/${REPO}/releases/latest`;
+    await shell.openExternal(url);
+    return true;
+  });
   ipcMain.handle('window:fullscreen', (e, on) => {
     const w = BrowserWindow.fromWebContents(e.sender);
     if (w) w.setFullScreen(on === undefined ? !w.isFullScreen() : Boolean(on));
@@ -764,6 +801,8 @@ app.whenReady().then(() => {
   });
   uploader.start();
   createWindow();
+  setTimeout(() => runUpdateCheck().catch(() => {}), 20000);
+  setInterval(() => runUpdateCheck().catch(() => {}), UPDATE_EVERY_MS);
   connectRig();
   setInterval(() => { if (rigState.sendingUntil && rigState.sendingUntil < Date.now()) { rigState = { ...rigState, sendingUntil: 0, sendQueue: [] }; sendRigState(); } }, 500);
   startControlServer({

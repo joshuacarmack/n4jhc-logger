@@ -613,6 +613,18 @@ async function bumpWpm(d) {
   try { const w = await call(api.rigWpm(d)); $('wpmVal').textContent = w; $('kWpmVal').textContent = w; S.state.rig.wpm = w; } catch (err) { setStatus(err.message, 'bad'); }
 }
 
+function renderUpdate() {
+  const u = S.state.update;
+  const a = u && u.available;
+  const bar = $('updateBar');
+  if (a && u.dismissed !== a.version) {
+    bar.classList.remove('hidden');
+    bar.innerHTML = `<span class="msg"><b>N4JHC Logger ${esc(a.version)} is out</b> (this station has ${esc(u.current)}). Install it between contests: the log is kept.</span><button id="uDownload" class="primary">Download</button><button id="uLater">Later</button>`;
+  } else bar.classList.add('hidden');
+  if (document.activeElement !== $('uChecks')) $('uChecks').checked = u.checks;
+  $('uState').textContent = `This station runs ${u.current}. ` + (a ? `${a.version} is available.` : u.lastChecked ? `Up to date as of ${new Date(u.lastChecked).toLocaleTimeString()}.` : u.checks ? 'Not checked yet (needs internet).' : 'Checks are off.');
+}
+
 function renderAll(flash) {
   renderHeader();
   renderParked();
@@ -625,6 +637,7 @@ function renderAll(flash) {
   renderBandPlan();
   renderNetwork();
   renderRate();
+  renderUpdate();
   renderRig();
   fillFreqFromRig();
   if (!$('tab-setup').classList.contains('hidden')) renderRigSetup();
@@ -928,6 +941,18 @@ function wire() {
   $('logFind').addEventListener('input', () => { clearTimeout(findTimer); findTimer = setTimeout(async () => { await runFind(); renderLog(); }, 150); });
   $('logFind').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); $('logFind').value = ''; runFind().then(renderLog); F.call.focus(); } else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); } });
   $('btnBigNeeded').addEventListener('click', () => api.openNeeded());
+  $('updateBar').addEventListener('click', async (e) => {
+    if (e.target.closest('#uDownload')) await call(api.openUpdate());
+    else if (e.target.closest('#uLater')) { await call(api.dismissUpdate(S.state.update.available.version)); await refresh(); }
+    F.call.focus();
+  });
+  $('uChecks').addEventListener('change', async () => { await call(api.setUpdateChecks($('uChecks').checked)); await refresh(); });
+  $('uCheckNow').addEventListener('click', async () => {
+    $('uState').textContent = 'Checking…';
+    const u = await call(api.checkUpdate());
+    await refresh();
+    if (u.unreachable) $('uState').textContent = `This station runs ${u.current}. Could not reach GitHub (no internet?).`;
+  });
   $('btnSummary').addEventListener('click', async () => {
     try {
       const r = await call(api.exportSummary());
