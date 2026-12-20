@@ -145,14 +145,17 @@
         <div id="netWarnings"></div>
         <h3>Stations</h3>
         <div id="peerTable"></div>
-        <p id="netSelf" class="muted small"></p>
         <h3>Public dashboard</h3>
         <div id="uploadState"></div>
+        <p id="netLockedNote" class="muted small">Unlock settings in Setup to see addresses, sync details and the admin dashboard.</p>
+        <div id="netAdmin">
+        <p id="netSelf" class="muted small"></p>
         <p><button id="btnUploadNow">Upload now</button></p>
         <h3>Admin dashboard</h3>
         <p class="muted">A read-only page with every station, connection and sync counter. Open it in any browser on the wifi, or from home over Tailscale. It asks for the settings password (or the event key if no password is set).</p>
         <div id="adminState"></div>
         <p><button id="btnOpenAdmin">Open admin dashboard</button></p>
+        </div>
       </div>
 
       <div class="tab hidden" id="tab-setup">
