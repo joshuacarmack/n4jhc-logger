@@ -18,6 +18,13 @@ Later phases add more radios, a WSJT-X/FT8 feed, general-purpose logging and a w
 
 Steps 1 to 3 are done: the logger works on one station, syncs across stations on the LAN, and uploads to the public dashboard. Since then: true ARRL section borders on the map, a rate meter, IC-7300 CW and voice messages, and Stream Deck buttons. Step 4 (a Field Day rehearsal on real laptops and the installers) is next. See [docs/SPEC.md](docs/SPEC.md).
 
+## Installing
+
+Installers are built by GitHub Actions (Actions › Build installers › Run workflow, or push a `v*` tag). Download them from the run's Artifacts section.
+
+- **Windows:** `N4JHC-Logger-Setup-<version>.exe` installs for the current user; `N4JHC-Logger-Portable-<version>.exe` runs without installing. The app is not code signed, so SmartScreen warns the first time: click **More info › Run anyway**. When the firewall asks, allow **Private networks**. For the IC-7300, install Icom's USB driver.
+- **Mac:** `N4JHC-Logger-<version>-mac.dmg` (Intel and Apple Silicon). It is not notarized, so the first time right-click the app and choose **Open**, or use System Settings › Privacy & Security › **Open Anyway**. Allow incoming connections when asked. If the radio's port doesn't appear, install the Silicon Labs CP210x USB driver.
+
 ## Multi-station setup
 
 1. On every station, open Setup and enter the same **event key** (any phrase). Stations then find each other on the wifi by UDP broadcast and sync on their own. If the wifi blocks broadcast, list the other stations' IP addresses under Manual peers.
