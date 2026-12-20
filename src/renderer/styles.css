@@ -80,7 +80,8 @@ table.log tr.dupe td { color: var(--muted); text-decoration: line-through; }
 table.log .del { background: none; border: none; color: var(--muted); padding: 0 4px; }
 table.log .del:hover { color: var(--bad); }
 
-.tabs { display: flex; gap: 4px; margin-bottom: 12px; }
+.tabs { display: flex; gap: 4px; margin-bottom: 12px; flex-wrap: wrap; }
+.tabs button { white-space: nowrap; }
 .tabs button.active { border-color: var(--accent); background: var(--tab-active); font-weight: 600; }
 .tab { flex: 1; overflow: auto; min-height: 0; }
 .inline { display: inline-flex; gap: 6px; align-items: center; margin-right: 12px; }
@@ -207,3 +208,20 @@ table.matrix tr.mine td { font-weight: 700; background: var(--tab-active); }
 .deck { border-collapse: collapse; width: 100%; }
 .deck td { padding: 3px 6px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
 .deck td.sel { user-select: all; word-break: break-all; font-size: 12px; }
+
+/* Keyer tab */
+.k-status { font-family: var(--mono); font-size: 20px; font-weight: 700; padding: 8px 12px; border-radius: 8px; border: var(--border-w) solid var(--line); margin-bottom: 8px; }
+.k-status.on { border-color: var(--good); color: var(--good); }
+.k-status.sending { background: var(--bad); border-color: var(--bad); color: #fff; }
+.k-status.bad { border-color: var(--bad); color: var(--bad); }
+.k-status.off { color: var(--muted); }
+.k-buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 8px 0 12px; }
+.k-btn { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 10px; text-align: left; padding: 10px 12px; min-height: 64px; }
+.k-btn:disabled { opacity: 0.5; }
+.k-key { grid-row: span 2; align-self: center; font-family: var(--mono); font-weight: 800; font-size: 18px; border: var(--border-w) solid var(--line); border-radius: 6px; padding: 4px 8px; }
+.k-label { font-weight: 700; font-size: 16px; }
+.k-text { font-family: var(--mono); font-size: 14px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-controls { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+.k-stop { font-weight: 700; padding: 8px 16px; border-color: var(--bad); color: var(--bad); }
+.k-free label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.k-free input { flex: none; font-size: 16px; padding: 6px 8px; }

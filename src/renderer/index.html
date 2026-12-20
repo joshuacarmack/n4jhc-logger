@@ -78,8 +78,9 @@
         <button data-tab="map">Map</button>
         <button data-tab="bands">Bands</button>
         <button data-tab="rate">Rate</button>
+        <button data-tab="keyer">Keyer</button>
         <button data-tab="bandplan">Band plan</button>
-        <button data-tab="score">Score &amp; bonus</button>
+        <button data-tab="score">Score</button>
         <button data-tab="network">Network</button>
         <button data-tab="setup">Setup</button>
       </nav>
@@ -109,6 +110,19 @@
         <div id="rateStations"></div>
         <h3>By operator</h3>
         <div id="rateOperators"></div>
+      </div>
+
+      <div class="tab hidden" id="tab-keyer">
+        <div id="kStatus" class="k-status"></div>
+        <div id="kNoRadio" class="warnbox hidden">No radio is set up at this station. <button id="kGoSetup">Set up the radio</button></div>
+        <p id="kHow" class="muted"></p>
+        <div id="kButtons" class="k-buttons"></div>
+        <div class="k-controls">
+          <button id="kStop" class="k-stop">Stop sending <kbd>Esc</kbd></button>
+          <span class="wpm" id="kWpmBox">Keyer speed <button id="kWpmDown">−</button><b id="kWpmVal"></b> WPM<button id="kWpmUp">+</button> <span class="muted">(PgUp / PgDn)</span></span>
+        </div>
+        <div class="k-free" id="kFreeBox"><label>Send any CW<input id="kFree" class="cw-free" placeholder="Type text, Enter sends" autocomplete="off" spellcheck="false"></label></div>
+        <p><button id="kEdit">Edit messages…</button> <span class="muted">Messages are shared by every station. Editing needs the settings password.</span></p>
       </div>
 
       <div class="tab hidden" id="tab-bandplan">
@@ -183,7 +197,7 @@
           <label>Keyer WPM<input id="rWpm" type="number" min="6" max="48"></label>
         </div>
         <p><button id="btnRigPorts">Refresh ports</button> <span id="rigSetupState" class="muted"></span></p>
-        <h3>Messages F1–F8 (shared)</h3>
+        <h3 id="macroHead">Messages F1–F8 (shared)</h3>
         <p class="muted">In CW the logger keys the text through the radio's keyer. In phone it plays the radio's voice memory with the same number (record T1–T8 on the radio: MENU › VOICE, in SSB mode). Fill-ins: <span class="mono">{MYCALL} {MYCLASS} {MYSECT} {CALL} {OP}</span>.</p>
         <table class="macro-edit"><thead><tr><th>Key</th><th>Label</th><th>CW text</th><th>Voice memory</th></tr></thead><tbody id="macroEdit"></tbody></table>
         <p><button id="btnSaveMacros">Save messages</button> <button id="btnResetMacros">Reset to defaults</button></p>

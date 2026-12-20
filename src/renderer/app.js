@@ -396,6 +396,37 @@ function renderRig() {
   $('btnRigStop').classList.toggle('hidden', !r.connected);
   $('wpmVal').textContent = r.wpm;
   $('rigBar').classList.toggle('hidden', !r.enabled);
+  renderKeyer();
+}
+
+function fillText(text) {
+  const ev = S.state.event; const st = S.state.station;
+  const ctx = { MYCALL: st.role === 'gota' && ev.gotaCall ? ev.gotaCall : ev.call, MYCLASS: ev.class, MYSECT: ev.section, CALL: F.call.value.trim(), OP: st.operator };
+  return String(text || '').replace(/\{(MYCALL|MYCLASS|MYSECT|CALL|OP)\}/gi, (_, k) => String(ctx[k.toUpperCase()] || '').toUpperCase()).replace(/\s+/g, ' ').trim();
+}
+
+// The Keyer tab: every message with what it will actually send, always visible.
+function renderKeyer() {
+  const r = S.state.rig;
+  const g = rigGroup();
+  $('kNoRadio').classList.toggle('hidden', r.enabled);
+  const st = $('kStatus');
+  if (!r.enabled) { st.textContent = 'No radio'; st.className = 'k-status off'; }
+  else if (!r.connected) { st.textContent = r.error ? `Radio: ${r.error}` : 'Radio not connected'; st.className = 'k-status bad'; }
+  else { st.textContent = `IC-7300 ${r.freqKhz ? r.freqKhz.toFixed(1) + ' kHz' : ''} ${r.mode || ''}${r.sending ? '  ·  SENDING' : '  ·  ready'}`; st.className = 'k-status ' + (r.sending ? 'sending' : 'on'); }
+  $('kHow').textContent = g === 'CW' ? 'CW: each key sends its text through the radio\'s keyer.'
+    : g === 'PH' ? 'Phone: each key plays the radio\'s voice memory with the same number (T1 to T8).'
+    : 'Digital: messages are off. Switch the mode to CW or phone.';
+  const off = !r.connected || g === 'DG';
+  $('kButtons').innerHTML = S.state.macros.map((m, i) => {
+    const note = String(m.voice || '').replace(/^T\d\s*/, '');
+    const what = g === 'PH' ? `Voice memory T${i + 1}${note ? ' · ' + note : ''}` : fillText(m.cw) || '(empty)';
+    return `<button class="k-btn" data-macro="${i + 1}" ${off ? 'disabled' : ''}><span class="k-key">F${i + 1}</span><span class="k-label">${esc(m.label)}</span><span class="k-text">${esc(what)}</span></button>`;
+  }).join('');
+  $('kStop').disabled = !r.connected;
+  $('kWpmBox').classList.toggle('hidden', g !== 'CW');
+  $('kFreeBox').classList.toggle('hidden', g !== 'CW');
+  $('kWpmVal').textContent = r.wpm;
 }
 
 async function renderRigSetup() {
@@ -464,7 +495,7 @@ async function stopSending() {
 }
 
 async function bumpWpm(d) {
-  try { const w = await call(api.rigWpm(d)); $('wpmVal').textContent = w; S.state.rig.wpm = w; } catch (err) { setStatus(err.message, 'bad'); }
+  try { const w = await call(api.rigWpm(d)); $('wpmVal').textContent = w; $('kWpmVal').textContent = w; S.state.rig.wpm = w; } catch (err) { setStatus(err.message, 'bad'); }
 }
 
 function renderAll(flash) {
@@ -754,19 +785,27 @@ function wire() {
   $('dSecret').addEventListener('change', guarded(async () => { await call(api.setDashboard({ secret: $('dSecret').value })); $('dSecret').value = ''; await refresh(); }));
   $('btnUploadNow').addEventListener('click', guarded(async () => { await call(api.uploadNow()); await refresh(); }));
   api.onRig(onRigUpdate);
-  F.call.addEventListener('input', () => { api.setEntryCall(F.call.value.trim()); });
+  F.call.addEventListener('input', () => { api.setEntryCall(F.call.value.trim()); if (!$('tab-keyer').classList.contains('hidden')) renderKeyer(); });
+  const showTab = (name) => document.querySelector(`#tabs [data-tab="${name}"]`).click();
+  $('kButtons').addEventListener('click', (e) => { const b = e.target.closest('[data-macro]'); if (b) { runMacro(Number(b.dataset.macro)); F.call.focus(); } });
+  $('kStop').addEventListener('click', () => { stopSending(); F.call.focus(); });
+  $('kWpmUp').addEventListener('click', () => bumpWpm(2));
+  $('kWpmDown').addEventListener('click', () => bumpWpm(-2));
+  $('kGoSetup').addEventListener('click', () => { showTab('setup'); $('rEnabled').scrollIntoView({ block: 'start' }); });
+  $('kEdit').addEventListener('click', () => { showTab('setup'); $('macroHead').scrollIntoView({ block: 'start' }); });
   $('macroBar').addEventListener('click', (e) => { const b = e.target.closest('[data-macro]'); if (b) { runMacro(Number(b.dataset.macro)); F.call.focus(); } });
   $('btnRigStop').addEventListener('click', () => { stopSending(); F.call.focus(); });
   $('wpmUp').addEventListener('click', () => bumpWpm(2));
   $('wpmDown').addEventListener('click', () => bumpWpm(-2));
-  $('cwFree').addEventListener('keydown', async (e) => {
+  const freeCw = (el) => el.addEventListener('keydown', async (e) => {
     if (e.key === 'Enter') {
       e.preventDefault(); e.stopPropagation();
-      const text = $('cwFree').value.trim();
+      const text = el.value.trim();
       if (!text) return;
-      try { await call(api.rigCw(text)); setStatus(`Sending: ${text.toUpperCase()}`, 'good'); $('cwFree').value = ''; } catch (err) { setStatus(err.message, 'bad'); }
-    } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (S.state.rig.sending) stopSending(); else { $('cwFree').value = ''; F.call.focus(); } }
+      try { await call(api.rigCw(text)); setStatus(`Sending: ${text.toUpperCase()}`, 'good'); el.value = ''; } catch (err) { setStatus(err.message, 'bad'); }
+    } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (S.state.rig.sending) stopSending(); else { el.value = ''; F.call.focus(); } }
   });
+  freeCw($('cwFree')); freeCw($('kFree'));
   const rigSet = (patch) => guarded(async () => { await call(api.setRig(patch())); await refresh(); renderRigSetup(); })();
   $('rEnabled').addEventListener('change', () => rigSet(() => ({ enabled: $('rEnabled').checked })));
   $('rFollow').addEventListener('change', () => rigSet(() => ({ follow: $('rFollow').checked })));
