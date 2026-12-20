@@ -170,7 +170,7 @@ async function handleStats(env, url) {
   const q = (sql) => env.DB.prepare(sql).bind(event);
 
   const [totalRes, bandRes, opRes, sectionRes, rateHourRes, recentRes, rate10Res, cumRes,
-         pointsRes, stationsRes, modeRes, gotaRes, eventRes, radiosRes] =
+         pointsRes, stationsRes, modeRes, gotaRes, eventRes, radiosRes, byStationRes] =
     await env.DB.batch([
       q(`SELECT COUNT(*) AS total FROM qsos WHERE ${W}`),
       q(`SELECT band, COUNT(*) AS c FROM qsos WHERE ${W} GROUP BY band ORDER BY c DESC`),
@@ -187,11 +187,15 @@ async function handleStats(env, url) {
       q(`SELECT COUNT(*) AS cnt FROM qsos WHERE ${W} AND gota = 1`),
       env.DB.prepare('SELECT v FROM meta WHERE k = ?').bind('event:' + event),
       env.DB.prepare("SELECT v FROM meta WHERE k LIKE 'radio:%' ORDER BY k"),
+      q(`SELECT COALESCE(station,'') AS station, COUNT(*) AS c, COALESCE(SUM(points),0) AS pts,
+                SUM(gota) AS gota, MAX(ts_epoch) AS last
+         FROM qsos WHERE ${W} GROUP BY COALESCE(station,'') ORDER BY c DESC`),
     ]);
 
   const settings = eventRes.results[0] ? safeParse(eventRes.results[0].v) || {} : {};
   const powerMult = Number(settings.power_mult) || 1;
-  const bonus = Number(settings.bonus) || 0;
+  const bonus = Number(settings.bonus) || 0;            // includes GOTA bonus
+  const gotaBonus = Number(settings.gota_bonus) || 0;
   const qsoPoints = pointsRes.results[0]?.pts ?? 0;
 
   let running = 0;
@@ -212,7 +216,16 @@ async function handleStats(env, url) {
     qsoPoints,
     powerMult,
     bonus,
+    gotaBonus,
+    bonusLines: Array.isArray(settings.bonus_lines) ? settings.bonus_lines : [],
     score: qsoPoints * powerMult + bonus,
+    eventInfo: {
+      call: settings.call || '', gotaCall: settings.gota_call || '', class: settings.class || '',
+      section: settings.section || '', club: settings.club || '',
+    },
+    byStation: byStationRes.results.map(r => ({
+      station: r.station, count: r.c, points: r.pts, gota: r.gota || 0, last: r.last || 0,
+    })),
     gotaQsos: gotaRes.results[0]?.cnt ?? 0,
     recent: recentRes.results,
     cumulative,

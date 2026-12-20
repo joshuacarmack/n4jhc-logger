@@ -36,6 +36,8 @@ assert.equal(s.total, 1, 'one QSO despite repeats');
 assert.deepEqual(s.sectionsWorked, ['EMA'], 'newer edit kept, stale upsert ignored');
 assert.equal(s.score, 2 * 2 + 100, 'points x power mult + bonus');
 assert.equal(s.stations.length, 1);
+assert.equal(s.byStation[0].station, 'cw-1');
+assert.equal(s.eventInfo.call, 'W4TRC');
 
 // dupes and junk sections don't count
 await ingest([qso('b', 1, { call: 'K1ABC', is_dupe: 1 }), qso('c', 1, { call: 'K2ABC', section: 'XYZ' })]);
@@ -59,5 +61,11 @@ assert.equal((await stats()).total, 2, 'other event not counted');
 // HTML page and sections endpoint
 assert.match(await (await fetch(URL_ + '/')).text(), /W4TRC/);
 assert.ok((await (await fetch(URL_ + '/api/sections')).json()).US.includes('TN'));
+
+// self-hosted map and Leaflet
+const geo = await (await fetch(URL_ + '/geo/sections.geojson')).json();
+assert.ok(geo.features.some((f) => f.properties.code === 'EB'), 'section shapes served');
+assert.equal((await fetch(URL_ + '/vendor/leaflet/leaflet.js')).status, 200, 'leaflet served');
+assert.doesNotMatch(await (await fetch(URL_ + '/')).text(), /unpkg|cartocdn|raw\.githubusercontent/, 'no third-party assets');
 
 console.log('smoke ok', EV);
