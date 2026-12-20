@@ -156,12 +156,54 @@ async function runUpdateCheck(force = false) {
   updateLastChecked = Date.now();
   const changed = JSON.stringify(found) !== JSON.stringify(updateInfo);
   updateInfo = found;
+  if (found) startAutoDownload();
   if (changed) notifyRenderer();
   return updateView();
 }
 
 function updateView() {
-  return { current: APP_VERSION, available: updateInfo, dismissed: store.getMeta('update_dismissed', ''), checks: updateChecksOn(), lastChecked: updateLastChecked };
+  return {
+    current: APP_VERSION, available: updateInfo, dismissed: store.getMeta('update_dismissed', ''), checks: updateChecksOn(), lastChecked: updateLastChecked,
+    auto: canAutoUpdate(), installOnQuit: installOnQuit(), download: autoState,
+  };
+}
+
+// Windows, installed copy: electron-updater fetches the new release in the
+// background and installs it when the operator clicks Restart and install, or
+// when the logger is closed. Never in the middle of operating. Mac (unsigned)
+// and the portable exe can't update themselves, so they keep the notice.
+let autoUpdater = null;
+let autoState = null; // { status: 'downloading' | 'downloaded' | 'error', version, percent, error }
+
+function canAutoUpdate() {
+  return process.platform === 'win32' && app.isPackaged && !process.env.PORTABLE_EXECUTABLE_DIR && !process.env.N4JHC_NO_UPDATE_CHECK;
+}
+
+function installOnQuit() {
+  return store.getMeta('update_install_on_quit', true) !== false;
+}
+
+function setupAutoUpdater() {
+  if (!canAutoUpdate()) return;
+  try {
+    ({ autoUpdater } = require('electron-updater'));
+  } catch (err) {
+    console.error('electron-updater:', err.message);
+    return;
+  }
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = installOnQuit();
+  autoUpdater.logger = null;
+  const set = (st) => { autoState = st; notifyRenderer(); };
+  autoUpdater.on('update-available', (i) => set({ status: 'downloading', version: i.version, percent: 0 }));
+  autoUpdater.on('download-progress', (p) => { if (!autoState || Math.floor(p.percent) !== autoState.percent) set({ ...autoState, status: 'downloading', percent: Math.floor(p.percent) }); });
+  autoUpdater.on('update-downloaded', (i) => set({ status: 'downloaded', version: i.version, percent: 100 }));
+  autoUpdater.on('error', (err) => { if (autoState && autoState.status === 'downloading') set({ ...autoState, status: 'error', error: String(err && err.message || err).slice(0, 200) }); });
+}
+
+function startAutoDownload() {
+  if (!autoUpdater || (autoState && (autoState.status === 'downloading' || autoState.status === 'downloaded'))) return;
+  autoUpdater.checkForUpdates().catch(() => {});
 }
 
 function state() {
@@ -701,6 +743,17 @@ function registerIpc() {
   });
   handle('window:needed', () => { openNeededWindow(); return true; });
   handle('update:check', () => runUpdateCheck(true));
+  handle('update:install', () => {
+    if (!autoUpdater || !autoState || autoState.status !== 'downloaded') throw new Error('No update is ready to install');
+    runBackup();
+    setImmediate(() => autoUpdater.quitAndInstall(false, true)); // installs, then starts the new version
+    return true;
+  });
+  handle('update:setInstallOnQuit', (on) => {
+    store.setMeta('update_install_on_quit', Boolean(on));
+    if (autoUpdater) autoUpdater.autoInstallOnAppQuit = Boolean(on);
+    return updateView();
+  });
   handle('update:dismiss', (version) => { store.setMeta('update_dismissed', String(version || '')); return updateView(); });
   handle('update:setChecks', (on) => { store.setMeta('update_checks', Boolean(on)); if (on) runUpdateCheck(); return updateView(); });
   handle('update:open', async () => {
@@ -801,6 +854,7 @@ app.whenReady().then(() => {
   });
   uploader.start();
   createWindow();
+  setupAutoUpdater();
   setTimeout(() => runUpdateCheck().catch(() => {}), 20000);
   setInterval(() => runUpdateCheck().catch(() => {}), UPDATE_EVERY_MS);
   connectRig();

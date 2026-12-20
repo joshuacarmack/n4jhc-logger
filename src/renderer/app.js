@@ -616,13 +616,24 @@ async function bumpWpm(d) {
 function renderUpdate() {
   const u = S.state.update;
   const a = u && u.available;
+  const d = u && u.download;
   const bar = $('updateBar');
-  if (a && u.dismissed !== a.version) {
-    bar.classList.remove('hidden');
-    bar.innerHTML = `<span class="msg"><b>N4JHC Logger ${esc(a.version)} is out</b> (this station has ${esc(u.current)}). Install it between contests: the log is kept.</span><button id="uDownload" class="primary">Download</button><button id="uLater">Later</button>`;
-  } else bar.classList.add('hidden');
+  let html = '';
+  if (u.auto && d && d.status === 'downloaded') {
+    html = `<span class="msg"><b>N4JHC Logger ${esc(d.version)} is downloaded.</b> ${u.installOnQuit ? 'It installs when you close the logger, or now:' : 'Install it between contests; the log is kept.'}</span><button id="uInstall" class="primary">Restart and install</button>${u.dismissed === d.version ? '' : '<button id="uLater">Later</button>'}`;
+    if (u.dismissed === d.version) html = '';
+  } else if (u.auto && d && d.status === 'downloading') {
+    html = u.dismissed === d.version ? '' : `<span class="msg">Downloading N4JHC Logger ${esc(d.version)} in the background… ${d.percent || 0}%</span><button id="uLater">Hide</button>`;
+  } else if (a && u.dismissed !== a.version) {
+    html = `<span class="msg"><b>N4JHC Logger ${esc(a.version)} is out</b> (this station has ${esc(u.current)}). Install it between contests: the log is kept.</span><button id="uDownload" class="primary">Download</button><button id="uLater">Later</button>`;
+  }
+  bar.classList.toggle('hidden', !html);
+  if (html && bar.innerHTML !== html) bar.innerHTML = html;
   if (document.activeElement !== $('uChecks')) $('uChecks').checked = u.checks;
-  $('uState').textContent = `This station runs ${u.current}. ` + (a ? `${a.version} is available.` : u.lastChecked ? `Up to date as of ${new Date(u.lastChecked).toLocaleTimeString()}.` : u.checks ? 'Not checked yet (needs internet).' : 'Checks are off.');
+  $('uAutoRow').classList.toggle('hidden', !u.auto);
+  if (document.activeElement !== $('uOnQuit')) $('uOnQuit').checked = u.installOnQuit;
+  const dl = u.auto && d ? (d.status === 'downloaded' ? ` ${d.version} is downloaded and ready to install.` : d.status === 'downloading' ? ` Downloading ${d.version} (${d.percent || 0}%).` : d.status === 'error' ? ` Download of ${d.version} failed: ${d.error}` : '') : '';
+  $('uState').textContent = `This station runs ${u.current}. ` + (dl || (a ? `${a.version} is available.` : u.lastChecked ? `Up to date as of ${new Date(u.lastChecked).toLocaleTimeString()}.` : u.checks ? 'Not checked yet (needs internet).' : 'Checks are off.'));
 }
 
 function renderAll(flash) {
@@ -943,9 +954,11 @@ function wire() {
   $('btnBigNeeded').addEventListener('click', () => api.openNeeded());
   $('updateBar').addEventListener('click', async (e) => {
     if (e.target.closest('#uDownload')) await call(api.openUpdate());
-    else if (e.target.closest('#uLater')) { await call(api.dismissUpdate(S.state.update.available.version)); await refresh(); }
+    else if (e.target.closest('#uInstall')) { if (window.confirm('Close the logger, install the update and start it again? The log is kept.')) await call(api.installUpdate()); }
+    else if (e.target.closest('#uLater')) { const u = S.state.update; await call(api.dismissUpdate((u.download && u.download.version) || u.available.version)); await refresh(); }
     F.call.focus();
   });
+  $('uOnQuit').addEventListener('change', async () => { await call(api.setInstallOnQuit($('uOnQuit').checked)); await refresh(); });
   $('uChecks').addEventListener('change', async () => { await call(api.setUpdateChecks($('uChecks').checked)); await refresh(); });
   $('uCheckNow').addEventListener('click', async () => {
     $('uState').textContent = 'Checking…';

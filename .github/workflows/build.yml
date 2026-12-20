@@ -40,6 +40,8 @@ jobs:
           name: n4jhc-logger-${{ runner.os }}
           path: |
             dist/*.exe
+            dist/*.exe.blockmap
+            dist/latest.yml
             dist/*.dmg
             dist/*.zip
           if-no-files-found: error
@@ -71,6 +73,6 @@ jobs:
         run: |
           ls -la out
           if gh release view "$TAG" >/dev/null 2>&1; then echo "Release $TAG already exists: bump the version in package.json"; exit 1; fi
-          gh release create "$TAG" out/*.exe out/*.dmg out/*.zip --target "$GITHUB_SHA" \
+          gh release create "$TAG" out/*.exe out/*.exe.blockmap out/latest.yml out/*.dmg out/*.zip --target "$GITHUB_SHA" \
             --title "N4JHC Logger $TAG" \
             --notes-file docs/RELEASE_NOTES.md

@@ -50,5 +50,7 @@ contextBridge.exposeInMainWorld('logger', {
   dismissUpdate: call('update:dismiss'),
   setUpdateChecks: call('update:setChecks'),
   openUpdate: call('update:open'),
+  installUpdate: call('update:install'),
+  setInstallOnQuit: call('update:setInstallOnQuit'),
   setFullScreen: call('window:fullscreen'),
 });
