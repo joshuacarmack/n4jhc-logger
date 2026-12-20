@@ -161,14 +161,27 @@ function renderMap() {
   for (const layer of S.mapLayers) layer.setStyle((f) => shapeStyle(f.properties.name));
 }
 
+function cssVar(name) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
 function shapeStyle(name) {
   const secs = S.static.shapeSections[name] || [];
   const worked = new Set(S.state.stats.sectionsWorked);
   const n = secs.filter((s) => worked.has(s)).length;
-  if (!secs.length) return { fillColor: '#111820', fillOpacity: 0.6, color: '#1e2a36', weight: 0.5 };
-  if (n === 0) return { fillColor: '#1e2a36', fillOpacity: 0.9, color: '#3a4a5a', weight: 0.8 };
-  if (n === secs.length) return { fillColor: '#22c55e', fillOpacity: 0.85, color: '#16a34a', weight: 1 };
-  return { fillColor: '#86efac', fillOpacity: 0.8, color: '#22c55e', weight: 1 };
+  if (!secs.length) return { fillColor: cssVar('--map-off'), fillOpacity: 1, color: cssVar('--map-off-line'), weight: 0.5 };
+  if (n === 0) return { fillColor: cssVar('--map-none'), fillOpacity: 1, color: cssVar('--map-none-line'), weight: 1 };
+  if (n === secs.length) return { fillColor: cssVar('--map-all'), fillOpacity: 1, color: cssVar('--map-all-line'), weight: 1.5 };
+  return { fillColor: cssVar('--map-part'), fillOpacity: 1, color: cssVar('--map-part-line'), weight: 1.5 };
+}
+
+function applyTheme(theme) {
+  const t = theme === 'dark' ? 'dark' : 'light';
+  if (document.documentElement.dataset.theme !== t) {
+    document.documentElement.dataset.theme = t;
+    $('btnTheme').textContent = t === 'dark' ? 'Day mode' : 'Night mode';
+    renderMap();
+  }
 }
 
 function shapeTooltip(name) {
@@ -206,6 +219,7 @@ function renderAll(flash) {
 
 async function refresh(flash) {
   S.state = await call(api.getState());
+  applyTheme(S.state.station.theme);
   if (!S.editing) {
     if (document.activeElement !== F.band) F.band.value = S.state.station.band;
     if (document.activeElement !== F.mode) F.mode.value = S.state.station.mode;
@@ -409,6 +423,13 @@ function wire() {
     await call(api.setStation({ [key]: v })); await refresh();
   });
   st('sStationName', 'name', false); st('sRole', 'role', false); st('sOperator', 'operator');
+
+  $('btnTheme').addEventListener('click', async () => {
+    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    applyTheme(next);
+    await call(api.setStation({ theme: next }));
+    F.call.focus();
+  });
 
   $('btnBackupDir').addEventListener('click', async () => { await call(api.chooseBackupDir()); await refresh(); });
   $('btnBackupNow').addEventListener('click', async () => { await call(api.backupNow()); await refresh(); });

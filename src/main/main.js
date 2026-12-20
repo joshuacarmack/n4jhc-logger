@@ -19,7 +19,7 @@ let win;
 let backupTimer;
 
 const DEFAULT_EVENT = { year: DEFAULT_YEAR, call: 'W4TRC', gotaCall: '', class: '1A', section: 'TN', power: 'low', club: '' };
-const DEFAULT_STATION = { name: '', role: 'main', operator: '', band: '20m', mode: 'SSB' };
+const DEFAULT_STATION = { name: '', role: 'main', operator: '', band: '20m', mode: 'SSB', theme: 'light' };
 
 function event() {
   return { ...DEFAULT_EVENT, ...store.getMeta('event', {}) };
@@ -154,7 +154,7 @@ function createWindow() {
     minWidth: 1000,
     minHeight: 640,
     title: 'N4JHC Logger',
-    backgroundColor: '#0f1419',
+    backgroundColor: '#ffffff',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
