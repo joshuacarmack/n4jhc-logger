@@ -24,7 +24,7 @@ Steps 1 to 3 are done: the logger works on one station, syncs across stations on
 
 Setup › Event › Contest switches every station between ARRL Field Day and Winter Field Day (WFDA). Each contest keeps its own log in the same file, so switching back brings the other log back; logs from before this option count as ARRL Field Day 2026.
 
-In Winter Field Day the logger checks the class as a number plus H, I, O or M (like 2O), accepts MX as a location, warns that FT8/FT4 are not allowed (they score 0 and stay out of the Cabrillo file), and scores QSO points × (objective multipliers + 1). Six bands, twelve bands, multiple modes and QRP are worked out from the log and the Power setting; the other objectives are ticked on the Score tab with a proof note. Cabrillo uses `CONTEST: WFD`. The rules come from WFDA's 2027 rules (version 3); check winterfieldday.org for changes before the event.
+In Winter Field Day the logger checks the class as a number plus H, I, O or M (like 2O), accepts MX as a location, warns that FT8/FT4 are not allowed (they score 0 and stay out of the Cabrillo file), and scores QSO points × (objective multipliers + 1). Six bands, twelve bands, multiple modes and QRP are worked out from the log and the Power setting; the other objectives are ticked on the Score tab with a proof note. Cabrillo uses `CONTEST: WFD`. Rules: [WFDA 2027 rules, version 3](https://winterfieldday.org/downloads/2027-rules-v3.pdf) (04 Oct 2026), checked against the logger on 2026-12-20.
 
 ## Installing
 

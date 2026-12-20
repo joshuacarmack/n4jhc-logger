@@ -67,8 +67,10 @@ function objectiveScore(rules, valid, settings, claims) {
   const lines = [];
   let om = 0;
   for (const o of rules.objectives) {
-    const done = o.derived ? Boolean(derived[o.id]) : Boolean(claims[o.id]);
-    if (done) { om += o.om; lines.push({ id: o.id, label: o.label, om: o.om, derived: Boolean(o.derived) }); }
+    // WFDA: 100% alternative power also earns "station equipment on alternative power".
+    const implied = o.id === 'alt-power-equipment' && Boolean(claims['alt-power-100']);
+    const done = o.derived ? Boolean(derived[o.id]) : Boolean(claims[o.id]) || implied;
+    if (done) { om += o.om; lines.push({ id: o.id, label: o.label, om: o.om, derived: Boolean(o.derived), implied: implied && !claims[o.id] }); }
   }
   return {
     qsos: valid.length,

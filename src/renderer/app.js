@@ -178,6 +178,9 @@ function renderScore() {
     if (b.derived) {
       row.querySelector('[data-bonus]').checked = b.claimed;
       row.querySelector('.na-tag').textContent = b.claimed ? `done, from the log (×${b.om})` : 'from the log';
+    } else if (b.implied) {
+      row.querySelector('[data-bonus]').checked = true;
+      row.querySelector('.na-tag').textContent = `×${b.om}, comes with 100% alternative power`;
     } else if (b.om) row.querySelector('.na-tag').textContent = b.claimed ? `×${b.om}` : '';
   }
 }

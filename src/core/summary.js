@@ -13,11 +13,13 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 function bonusChecklist(event, claims = {}, notes = {}, score = null) {
   const rules = rulesFor(event);
   if (rules.scoring === 'objectives') {
-    const done = new Set(((score && score.objectiveLines) || []).map((l) => l.id));
+    const lines = new Map(((score && score.objectiveLines) || []).map((l) => [l.id, l]));
     return rules.objectives.map((o) => {
-      const claimed = o.derived ? done.has(o.id) : Boolean(claims[o.id]);
+      const line = lines.get(o.id);
+      const claimed = score ? Boolean(line) : Boolean(claims[o.id]);
+      const implied = Boolean(line && line.implied);
       const note = String(notes[o.id] || '').trim();
-      return { id: o.id, label: o.label, om: o.om, derived: Boolean(o.derived), per: null, each: o.om, max: null, applies: true, claimed, count: claimed ? 1 : 0, points: 0, note, needsProof: claimed && !o.derived && !note };
+      return { id: o.id, label: o.label, om: o.om, derived: Boolean(o.derived), implied, per: null, each: o.om, max: null, applies: true, claimed, count: claimed ? 1 : 0, points: 0, note, needsProof: claimed && !o.derived && !implied && !note };
     });
   }
   const cls = parseClass(event.class || '', rules.classLetters);
@@ -87,7 +89,7 @@ ${open.length ? `<h2>Bonuses not claimed (that apply to class ${esc(event.class)
 <p class="muted">Bands with 3+ QSOs: ${sc.bandsWith3}.${sc.bannedQsos ? ` ${sc.bannedQsos} QSOs in banned modes (FT8/FT4) score nothing and are left out of the Cabrillo file.` : ''}</p>
 <h2>Objectives completed</h2>
 ${done.length ? `<table><tr><th>Objective</th><th class="n">Multiplier</th><th>Proof</th></tr>
-${done.map((o) => `<tr><td>${esc(o.label)}</td><td class="n">${o.om}</td><td>${o.derived ? 'From the log' : o.note ? esc(o.note) : '<b>No proof note</b>'}</td></tr>`).join('')}
+${done.map((o) => `<tr><td>${esc(o.label)}</td><td class="n">${o.om}</td><td>${o.derived ? 'From the log' : o.implied ? 'Comes with 100% alternative power' : o.note ? esc(o.note) : '<b>No proof note</b>'}</td></tr>`).join('')}
 <tr class="total"><td>Total</td><td class="n">${sc.om}</td><td></td></tr></table>` : '<p>None yet.</p>'}
 ${notDone.length ? `<h2>Objectives not done</h2><table>${notDone.map((o) => `<tr><td class="box">☐</td><td>${esc(o.label)}</td><td class="n">×${o.om}</td><td>${esc(o.note)}</td></tr>`).join('')}</table>` : ''}`;
   };

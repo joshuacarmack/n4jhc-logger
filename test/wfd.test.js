@@ -61,3 +61,12 @@ test('WFD Cabrillo and summary', () => {
   assert.match(sum.html, /Objective multipliers \(1\) \+ 1/);
   assert.deepEqual(sum.warnings, ['Winlink email sent and received over RF: claimed with no proof note.']);
 });
+
+test('100% alternative power also earns the station-equipment objective', () => {
+  const q = [{ id: 'a', call: 'K1A', band: '20m', mode: 'SSB', mode_group: 'PH', ts_epoch: 1 }];
+  const sc = computeScore(q, WFD, { 'alt-power-100': true });
+  assert.equal(sc.om, 3);
+  const sum = buildSummary({ qsos: q, event: WFD, claims: { 'alt-power-100': true }, notes: { 'alt-power-100': 'Generator-free, photos' } });
+  assert.deepEqual(sum.warnings, []);
+  assert.match(sum.html, /Comes with 100% alternative power/);
+});

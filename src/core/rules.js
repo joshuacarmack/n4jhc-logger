@@ -47,8 +47,9 @@ const FIELD_DAY = {
 };
 FIELD_DAY[2027] = FIELD_DAY[2026]; // Assume no change until the 2027 rules are published.
 
-// Winter Field Day (WFDA). Source: WFDA 2027 rules (version 3, October 2026) at
-// winterfieldday.org. Score = QSO points x (objective multipliers + 1).
+// Winter Field Day (WFDA). Source: https://winterfieldday.org/downloads/2027-rules-v3.pdf
+// (version 3, 04 Oct 2026), checked 2026-12-20. Score = QSO points x (OM + 1).
+// Satellite objectives were dropped for 2027.
 // derived objectives are worked out from the log; the rest are ticked by hand.
 const WINTER_FIELD_DAY = {
   2027: {
@@ -58,7 +59,8 @@ const WINTER_FIELD_DAY = {
     classLetters: 'HIOM',
     classHelp: 'a number and H, I, O or M, like 2O',
     extraSections: ['MX'],
-    bannedModes: ['FT8', 'FT4'], // WFDA bans FT8/FT4 and other weak-signal modes
+    // WSJT modes are excluded (the logger's mode list only has FT8 and FT4 of these).
+    bannedModes: ['FT2', 'FST4', 'FT4', 'FT8', 'JT4', 'JT9', 'JT65', 'Q65', 'MSK144', 'WSPR', 'FST4W', 'ECHO'],
     contestId: 'WFD',
     adifContestId: 'WFD',
     pointsByModeGroup: { PH: 1, CW: 2, DG: 2 },
@@ -76,7 +78,7 @@ const WINTER_FIELD_DAY = {
       { id: 'qrp', label: 'QRP the whole event (set Power to QRP)', om: 4, derived: true },
       { id: 'sstv', label: 'Send and receive the WFD SSTV image in a logged QSO', om: 2 },
       { id: 'alt-power-equipment', label: 'Station equipment on alternative power', om: 1 },
-      { id: 'alt-power-100', label: '100% alternative power', om: 2 },
+      { id: 'alt-power-100', label: '100% alternative power (also earns the one above)', om: 2 },
       { id: 'away-from-home', label: 'Operate more than ½ mile from home', om: 3 },
       { id: 'new-antennas', label: 'Two or more new antennas, a QSO on each', om: 1 },
       { id: 'cross-band-repeater', label: 'Cross-band repeater, 3 contacts (no QSO credit)', om: 3 },
