@@ -8,7 +8,7 @@ To release: add your changes under **Unreleased** as you go. When releasing,
 rename that heading to the new version and date (`## 0.1.4 - 2026-12-21`),
 bump `version` in package.json to match, and run the release workflow.
 
-## Unreleased
+## 0.1.8 - 2026-12-21
 
 - Fixed: the logger didn't finish closing when a radio was connected. Closing it while the voice keyer is talking also makes sure the radio stops transmitting first.
 - Special events and everyday logging, not only Field Day. Setup › Event › New special event starts a separate log with its own name and callsign (a 1x1 call like W4T, say) and switches every station to it. There is also a General log for everyday contacts. Contest logs and the club's Field Day call are untouched: pick them again under Now logging.
