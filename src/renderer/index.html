@@ -82,6 +82,7 @@
         <button data-tab="map">Map</button>
         <button data-tab="bands">Bands</button>
         <button data-tab="rate">Rate</button>
+        <button data-tab="ops">Operators</button>
         <button data-tab="keyer">Keyer</button>
         <button data-tab="bandplan">Band plan</button>
         <button data-tab="score">Score</button>
@@ -115,6 +116,16 @@
         <div id="rateStations"></div>
         <h3>By operator</h3>
         <div id="rateOperators"></div>
+      </div>
+
+      <div class="tab hidden" id="tab-ops">
+        <h3>On the air now</h3>
+        <div id="opsDoubled"></div>
+        <div id="opsOnAir"></div>
+        <h3>QSOs by operator <span class="muted small">all stations, dupes left out</span></h3>
+        <div id="opsTable"></div>
+        <p class="muted small">Click an operator to see their QSOs by band and mode. Points are QSO points before the power multiplier; GOTA QSOs count as QSOs but earn no points here. Best hour is the most QSOs in any 60 minutes.</p>
+        <div id="opsDetail"></div>
       </div>
 
       <div class="tab hidden" id="tab-keyer">

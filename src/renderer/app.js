@@ -435,6 +435,52 @@ function renderRate() {
   $('rateOperators').innerHTML = table(r.byOperator, me.operator);
 }
 
+// ---- operators -----------------------------------------------------------
+function clock(ms) { return ms ? new Date(ms).toISOString().slice(11, 16) + 'z' : ''; }
+function since(ms) {
+  if (!ms) return '';
+  const m = Math.max(0, Math.round((Date.now() - ms) / 60000));
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+
+function renderOperators() {
+  const st = S.state.stats;
+  const os = st.operatorStats;
+  const air = st.onAir || { stations: [], doubled: [] };
+  const me = S.state.station;
+  $('opsDoubled').innerHTML = air.doubled.map((d) => `<div class="warnbox">${esc(d.call)} is signed in on ${d.stations.map(esc).join(' and ')}. Sign out where they aren't operating, or their QSOs go under the wrong station.</div>`).join('');
+  $('opsOnAir').innerHTML = `<table class="peers"><thead><tr><th>Station</th><th>Operator</th><th>Band / mode</th><th>On since</th><th>Their QSOs here, 60 min</th><th>Last QSO</th></tr></thead><tbody>${air.stations.map((r) => `
+    <tr class="${r.self ? 'mine' : ''} ${r.online ? '' : 'muted'}"><td><span class="dot ${r.online ? 'on' : 'off'}"></span>${esc(r.name || '(unnamed)')}${r.self ? ' <span class="muted">(this one)</span>' : ''}${r.role && r.role !== 'main' ? ` <span class="muted">${esc(r.role.toUpperCase())}</span>` : ''}${r.online ? '' : ` <span class="muted">offline, heard ${esc(ago(r.lastSeen))}</span>`}</td>
+    <td>${r.operator ? `<b class="mono">${esc(r.operator)}</b> ${esc(r.operatorName)}` : '<span class="muted">nobody signed in</span>'}</td>
+    <td class="mono">${esc(r.band)} ${esc(r.mode)}</td>
+    <td title="First QSO of this operator's current run at this station">${r.run ? `${esc(clock(r.runSince))} <span class="muted">(${esc(since(r.runSince))}, ${r.run} QSO${r.run === 1 ? '' : 's'})</span>` : '<span class="muted">no QSOs yet</span>'}</td>
+    <td>${r.last60}</td>
+    <td>${r.lastQsoAt ? `${esc(clock(r.lastQsoAt))} <span class="muted">${esc(since(r.lastQsoAt))} ago</span>` : ''}</td></tr>`).join('')}</tbody></table>`;
+
+  if (!os.operators.length) { $('opsTable').innerHTML = '<p class="muted">No QSOs yet.</p>'; $('opsDetail').innerHTML = ''; return; }
+  const onNow = {};
+  for (const r of air.stations) if (r.online && r.operator) (onNow[r.operator] = onNow[r.operator] || []).push(r.name || '(unnamed)');
+  const bands = os.bandsUsed;
+  $('opsTable').innerHTML = `<div class="hscroll"><table class="matrix ops"><thead><tr><th>Operator</th><th>QSOs</th><th>Points</th><th>CW</th><th>Phone</th><th>Digital</th>${bands.map((b) => `<th>${esc(b)}</th>`).join('')}<th>60 min</th><th>Best hour</th><th>Last QSO</th><th class="left">On now</th></tr></thead><tbody>${os.operators.map((o) => `
+    <tr data-op="${esc(o.call)}" class="${o.call === me.operator ? 'mine' : ''} ${o.call === S.opPick ? 'picked' : ''}">
+      <td>${o.call ? `${esc(o.call)} <span class="muted">${esc(o.name)}</span>` : '<span class="muted">(no operator)</span>'}</td>
+      <td title="${Math.round(o.share * 100)}% of all QSOs">${o.qsos}</td><td>${o.points}</td>
+      ${['CW', 'PH', 'DG'].map((g) => `<td class="${o.modes[g] ? '' : 'zero'}">${o.modes[g] || 0}</td>`).join('')}
+      ${bands.map((b) => `<td class="${o.bands[b] ? '' : 'zero'}">${o.bands[b] || 0}</td>`).join('')}
+      <td>${o.last60}</td>
+      <td title="${o.bestHour.from ? `From ${esc(clock(o.bestHour.from))}` : ''}">${o.bestHour.count}</td>
+      <td>${o.lastAt ? `${esc(clock(o.lastAt))} <span class="muted">${esc(o.lastStation)}</span>` : ''}</td>
+      <td class="left">${esc((onNow[o.call] || []).join(', '))}</td></tr>`).join('')}</tbody></table></div>`;
+
+  const o = os.operators.find((x) => x.call === S.opPick);
+  if (!o) { $('opsDetail').innerHTML = ''; return; }
+  const groups = [['PH', 'Phone'], ['CW', 'CW'], ['DG', 'Digital']];
+  const rows = Object.keys(o.bands).length ? bands.filter((b) => o.bands[b]) : [];
+  $('opsDetail').innerHTML = `<h3>${esc(o.call || '(no operator)')} ${esc(o.name)}</h3>
+    <p class="muted">First QSO ${esc(clock(o.firstAt))}, last ${esc(clock(o.lastAt))}. Stations: ${Object.entries(o.stations).map(([n, c]) => `${esc(n)} ${c}`).join(', ') || 'none'}.</p>
+    ${rows.length ? `<table class="matrix"><thead><tr><th>Band</th>${groups.map(([, l]) => `<th>${l}</th>`).join('')}<th>Total</th></tr></thead><tbody>${rows.map((b) => `<tr><td>${esc(b)}</td>${groups.map(([g]) => `<td class="${o.cells[`${b} ${g}`] ? '' : 'zero'}">${o.cells[`${b} ${g}`] || 0}</td>`).join('')}<td>${o.bands[b]}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No QSOs yet.</p>'}`;
+}
+
 // ---- radio, messages, Stream Deck --------------------------------------
 function rigGroup() { return modeGroup(S.state.station.mode); }
 // Phone messages spoken by the computer instead of the radio's voice memories.
@@ -840,6 +886,7 @@ function renderAll(flash) {
   renderBandPlan();
   renderNetwork();
   renderRate();
+  renderOperators();
   renderUpdate();
   renderRig();
   fillFreqFromRig();
@@ -1172,6 +1219,12 @@ function wire() {
     } catch (err) { setStatus(err.message, 'bad'); }
   });
   F.call.addEventListener('input', () => { api.setEntryCall(F.call.value.trim()); if (!$('tab-keyer').classList.contains('hidden')) renderKeyer(); });
+  $('opsTable').addEventListener('click', (e) => {
+    const tr = e.target.closest('tr[data-op]');
+    if (!tr) return;
+    S.opPick = S.opPick === tr.dataset.op ? null : tr.dataset.op;
+    renderOperators();
+  });
   const showTab = (name) => document.querySelector(`#tabs [data-tab="${name}"]`).click();
   $('kButtons').addEventListener('click', (e) => { const b = e.target.closest('[data-macro]'); if (b) { runMacro(Number(b.dataset.macro)); F.call.focus(); } });
   $('kStop').addEventListener('click', () => { stopSending(); F.call.focus(); });

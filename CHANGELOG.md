@@ -14,6 +14,9 @@ bump `version` in package.json to match, and run the release workflow.
 - Each message has a new Spoken text, shared like the CW text. "Hear F1 on this computer" plays it on the speakers without transmitting.
 - Enter sends messages now works in phone too when synthesized voice is on, and the Keyer tab has a box to say any text. Stream Deck: `/api/say?text=…`.
 - The radio's voice memories T1–T8 still work as before and stay the default.
+- New Operators tab: who is on which station right now (with band and mode, when their current run started and their QSOs there in the last hour), and every operator's QSOs and points from all stations, split by mode and band, with their last 60 minutes, best hour and last QSO. Click an operator for their own band and mode table.
+- A warning when the same operator is signed in on two stations at once, so their QSOs don't land under the wrong station.
+- The admin dashboard shows the same operator tables.
 - Natural voices for the voice keyer: eleven lifelike voices (Ryan, Lessac, Joe, John, Amy, Alan and more) that sound like a person, not a robot. Each downloads once per station (about 67 MB) in Setup › Radio › Phone messages › Natural voices, then works with no internet. Download them at home before Field Day. The first one you download becomes the station's voice.
 
 ## 0.1.5 - 2026-12-20
