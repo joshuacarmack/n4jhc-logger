@@ -437,6 +437,15 @@ function renderRate() {
 
 // ---- radio, messages, Stream Deck --------------------------------------
 function rigGroup() { return modeGroup(S.state.station.mode); }
+// Phone messages spoken by the computer instead of the radio's voice memories.
+function ttsOn() { return S.state.voice && S.state.voice.source === 'tts'; }
+// Can F1-F8 send right now?
+function macrosReady() {
+  const r = S.state.rig; const g = rigGroup();
+  if (g === 'DG') return false;
+  if (g === 'PH' && ttsOn() && S.state.voice.ptt === 'vox') return true;
+  return r.connected;
+}
 
 function renderRig() {
   const r = S.state.rig;
@@ -454,8 +463,8 @@ function renderRig() {
   const g = rigGroup();
   const ms = S.state.macros;
   $('macroBar').innerHTML = ms.map((m, i) => {
-    const what = g === 'CW' ? m.cw : g === 'PH' ? (m.voice || `T${i + 1}`) : '';
-    return `<button data-macro="${i + 1}" title="${esc(what)}" ${!r.connected || g === 'DG' ? 'disabled' : ''}><kbd>F${i + 1}</kbd> ${esc(m.label)}</button>`;
+    const what = g === 'CW' ? m.cw : g === 'PH' ? (ttsOn() ? fillText(m.say) : (m.voice || `T${i + 1}`)) : '';
+    return `<button data-macro="${i + 1}" title="${esc(what)}" ${!macrosReady() ? 'disabled' : ''}><kbd>F${i + 1}</kbd> ${esc(m.label)}</button>`;
   }).join('');
   const cw = g === 'CW';
   $('wpmBox').classList.toggle('hidden', !cw);
@@ -482,15 +491,17 @@ function renderKeyer() {
   else if (!r.connected) { st.textContent = r.error ? `Radio: ${r.error}` : 'Radio not connected'; st.className = 'k-status bad'; }
   else { st.textContent = `IC-7300 ${r.freqKhz ? r.freqKhz.toFixed(1) + ' kHz' : ''} ${r.mode || ''}${r.sending ? '  ·  SENDING' : '  ·  ready'}`; st.className = 'k-status ' + (r.sending ? 'sending' : 'on'); }
   $('kHow').textContent = g === 'CW' ? 'CW: each key sends its text through the radio\'s keyer.'
+    : g === 'PH' && ttsOn() ? `Phone: each key speaks its message with the computer's voice${S.state.voice.ptt === 'civ' ? ' and keys the radio' : ' (the radio\'s VOX keys it)'}. Calls are spelled phonetically.`
     : g === 'PH' ? 'Phone: each key plays the radio\'s voice memory with the same number (T1 to T8).'
     : 'Digital: messages are off. Switch the mode to CW or phone.';
-  const off = !r.connected || g === 'DG';
+  const off = !macrosReady();
   $('kButtons').innerHTML = S.state.macros.map((m, i) => {
     const note = String(m.voice || '').replace(/^T\d\s*/, '');
-    const what = g === 'PH' ? `Voice memory T${i + 1}${note ? ' · ' + note : ''}` : fillText(m.cw) || '(empty)';
+    const what = g === 'PH' && ttsOn() ? `“${fillText(m.say) || '(empty)'}”` : g === 'PH' ? `Voice memory T${i + 1}${note ? ' · ' + note : ''}` : fillText(m.cw) || '(empty)';
     return `<button class="k-btn" data-macro="${i + 1}" ${off ? 'disabled' : ''}><span class="k-key">F${i + 1}</span><span class="k-label">${esc(m.label)}</span><span class="k-text">${esc(what)}</span></button>`;
   }).join('');
-  $('kStop').disabled = !r.connected;
+  $('kStop').disabled = !r.connected && !(S.state.voice && S.state.voice.playing);
+  $('kSayBox').classList.toggle('hidden', !(g === 'PH' && ttsOn()));
   $('kWpmBox').classList.toggle('hidden', g !== 'CW');
   $('kFreeBox').classList.toggle('hidden', g !== 'CW');
   $('kWpmVal').textContent = r.wpm;
@@ -539,8 +550,10 @@ async function renderRigSetup() {
       <td><kbd>F${i + 1}</kbd></td>
       <td><input data-m="${i}" data-k="label" value="${esc(m.label)}" maxlength="12"></td>
       <td><input data-m="${i}" data-k="cw" value="${esc(m.cw)}" maxlength="120" spellcheck="false"></td>
-      <td><input data-m="${i}" data-k="voice" value="${esc(m.voice)}" maxlength="30"></td></tr>`).join('');
+      <td><input data-m="${i}" data-k="voice" value="${esc(m.voice)}" maxlength="30"></td>
+      <td><input data-m="${i}" data-k="say" value="${esc(m.say || '')}" maxlength="160"></td></tr>`).join('');
   }
+  renderVoiceSetup();
   const c = S.state.control;
   if (!c.port) $('deckLinks').innerHTML = '<p class="status bad">The Stream Deck link is not running.</p>';
   else if (!c.token) $('deckLinks').innerHTML = '<p class="muted">Unlock setup to see the addresses (they carry this station\'s key).</p>';
@@ -550,10 +563,100 @@ async function renderRigSetup() {
       ...S.state.macros.map((m, i) => [`F${i + 1} ${m.label}`, `${base}/macro/${i + 1}?key=${c.token}`]),
       ['Stop sending', `${base}/stop?key=${c.token}`],
       ['Voice memory 1 (always, any mode)', `${base}/voice/1?key=${c.token}`],
+      ['Say any text (synthesized voice)', `${base}/say?text=QRZ%20Field%20Day%20%7BMYCALL%7D&key=${c.token}`],
       ['Any CW text', `${base}/cw?text=CQ%20FD%20%7BMYCALL%7D&key=${c.token}`],
     ];
     $('deckLinks').innerHTML = '<table class="deck"><tbody>' + rows.map(([l, u]) => `<tr><td>${esc(l)}</td><td class="mono sel">${esc(u)}</td></tr>`).join('') + '</tbody></table>';
   }
+}
+
+// ---- synthesized voice: setup and the audio player ---------------------------
+const RATES = [[-4, 'Slower'], [-2, 'A little slower'], [0, 'Normal'], [2, 'A little faster'], [4, 'Faster'], [6, 'Fast']];
+
+async function loadSoundDevices() {
+  try {
+    const all = await navigator.mediaDevices.enumerateDevices();
+    S.sinks = all.filter((d) => d.kind === 'audiooutput' && d.deviceId !== 'communications').map((d) => ({ id: d.deviceId, label: d.label || (d.deviceId === 'default' ? 'Default' : 'Sound device') }));
+  } catch { S.sinks = []; }
+  if (S.state) renderVoiceSetup();
+}
+
+async function loadVoices() {
+  try { S.voices = await call(api.voiceVoices()); } catch (err) { S.voices = []; S.voiceError = err.message; }
+  if (S.state) renderVoiceSetup();
+}
+
+function renderVoiceSetup() {
+  const v = S.state.voice;
+  if (!v) return;
+  const keep = (id) => document.activeElement === $(id);
+  if (!keep('vSource')) $('vSource').value = v.source;
+  $('vTtsBox').classList.toggle('hidden', v.source !== 'tts');
+  if (v.source !== 'tts') return;
+  if (!S.voices) { S.voices = []; loadVoices(); }
+  if (!S.sinks) { S.sinks = []; loadSoundDevices(); }
+  if (!keep('vVoice')) {
+    const names = S.voices.includes(v.voice) || !v.voice ? S.voices : [v.voice, ...S.voices];
+    $('vVoice').innerHTML = '<option value="">Computer default</option>' + names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+    $('vVoice').value = v.voice || '';
+  }
+  if (!keep('vRate')) {
+    const rates = RATES.some(([r]) => r === v.rate) ? RATES : [...RATES, [v.rate, `Speed ${v.rate}`]];
+    $('vRate').innerHTML = rates.map(([r, l]) => `<option value="${r}">${l}</option>`).join('');
+    $('vRate').value = String(v.rate);
+  }
+  if (!keep('vVolume')) $('vVolume').value = v.volume;
+  if (!keep('vOutput')) {
+    const sinks = S.sinks.some((d) => d.id === v.outputId) || !v.outputId ? S.sinks : [...S.sinks, { id: v.outputId, label: `${v.outputLabel || 'Saved device'} (not found now)` }];
+    $('vOutput').innerHTML = '<option value="">This computer\'s default speakers</option>' + sinks.filter((d) => d.id !== 'default').map((d) => `<option value="${esc(d.id)}">${esc(d.label)}</option>`).join('');
+    $('vOutput').value = v.outputId || '';
+  }
+  if (!keep('vPtt')) $('vPtt').value = v.ptt;
+  if (!keep('vLead')) $('vLead').value = v.leadMs;
+  $('vPhonetic').checked = v.phonetic !== false;
+  $('vSectNames').checked = v.sectionNames !== false;
+  const warn = !v.available ? 'This computer has no text to speech.'
+    : S.voiceError ? `Text to speech: ${S.voiceError}`
+    : !v.outputId ? 'Pick the radio\'s sound device, or the audio goes to this computer\'s speakers.'
+    : v.ptt === 'civ' && !S.state.rig.connected ? 'Connect the radio above so the logger can key it.' : '';
+  if (!S.voiceStateMsg || !S.voiceStateUntil || S.voiceStateUntil < Date.now()) { $('vState').textContent = warn; $('vState').className = warn ? 'status warn' : 'muted'; }
+}
+
+// Find the saved sound device: by id, or by name if the id changed.
+function findSink(id, label) {
+  const sinks = S.sinks || [];
+  if (sinks.some((d) => d.id === id)) return id;
+  const byName = label && sinks.find((d) => d.label === label);
+  return byName ? byName.id : null;
+}
+
+S.player = null;
+async function playVoice(msg) {
+  if (S.player) { S.player.el.pause(); S.player = null; }
+  const finish = (info) => { if (S.player && S.player.id === msg.id) { URL.revokeObjectURL(S.player.url); S.player = null; } call(api.voiceDone(msg.id, info)).catch(() => {}); };
+  try {
+    const url = URL.createObjectURL(new Blob([msg.audio], { type: 'audio/wav' }));
+    const el = new Audio(url);
+    el.volume = msg.volume ?? 1;
+    S.player = { id: msg.id, el, url };
+    if (msg.sinkId) {
+      if (!S.sinks || !S.sinks.length) await loadSoundDevices();
+      const sink = findSink(msg.sinkId, msg.sinkLabel);
+      if (!sink) throw new Error(`Sound device "${msg.sinkLabel || 'for the radio'}" isn't connected`);
+      if (sink !== msg.sinkId) call(api.setVoice({ outputId: sink })).catch(() => {});
+      await el.setSinkId(sink);
+    }
+    el.addEventListener('ended', () => finish({ ok: true }));
+    el.addEventListener('error', () => finish({ ok: false, error: 'The sound could not be played' }));
+    await el.play();
+  } catch (err) {
+    setStatus(`Voice: ${err.message || err}`, 'bad');
+    finish({ ok: false, error: err.message || String(err) });
+  }
+}
+
+function stopVoicePlayer(msg) {
+  if (S.player && (!msg || S.player.id === msg.id)) { S.player.el.pause(); URL.revokeObjectURL(S.player.url); S.player = null; }
 }
 
 async function refreshPorts() {
@@ -573,6 +676,7 @@ function renderSendBar() {
   bar.classList.remove('hidden');
   const parts = live.map((e) => {
     if (e.kind === 'voice') return `<span class="cur">VOICE T${e.n}${e.label ? ' · ' + esc(e.label) : ''}</span>`;
+    if (e.kind === 'say') return `<span class="cur">VOICE${e.label ? ' · ' + esc(e.label) : ''}</span> <span class="todo">“${esc(e.text)}”</span>`;
     if (now < e.start) return `<span class="next">${esc(e.text)}</span>`;
     const ends = e.charEnds || [];
     let i = ends.findIndex((t) => t > now);
@@ -604,8 +708,8 @@ async function runMacro(n, callText) {
   try {
     const text = (callText ?? F.call.value).trim().toUpperCase();
     const res = await call(api.rigMacro(n, text));
-    setStatus(res.kind === 'cw' ? `Sending: ${res.sent}` : `Playing voice memory ${res.sent}`, 'good');
-    if (res.kind === 'cw' && text.includes('?') && String(res.sent).includes(text)) clearPartialMark();
+    setStatus(res.kind === 'cw' ? `Sending: ${res.sent}` : res.kind === 'say' ? `Said: ${res.sent}` : `Playing voice memory ${res.sent}`, 'good');
+    if ((res.kind === 'cw' || res.kind === 'say') && text.includes('?') && String(res.sent).includes(text)) clearPartialMark();
     return true;
   } catch (err) { setStatus(err.message, 'bad'); return false; }
 }
@@ -643,7 +747,8 @@ async function sendPartial() {
 //   exchange complete       -> log it, then F3 (TU)
 function esmOn() {
   const r = S.state.rig;
-  return S.state.station.esm !== false && r.enabled && r.connected && rigGroup() === 'CW' && !S.editing;
+  const g = rigGroup();
+  return S.state.station.esm !== false && !S.editing && macrosReady() && (g === 'CW' || (g === 'PH' && ttsOn()));
 }
 
 async function enterPressed() {
@@ -1023,6 +1128,9 @@ function wire() {
   $('btnOpenAdmin').addEventListener('click', guarded(async () => { await call(api.openAdmin()); }));
   $('btnUploadNow').addEventListener('click', guarded(async () => { await call(api.uploadNow()); await refresh(); }));
   api.onRig(onRigUpdate);
+  api.onVoicePlay((msg) => playVoice(msg));
+  api.onVoiceStop((msg) => stopVoicePlayer(msg));
+  if (navigator.mediaDevices) navigator.mediaDevices.addEventListener('devicechange', () => loadSoundDevices());
   let findTimer;
   $('logFind').addEventListener('input', () => { clearTimeout(findTimer); findTimer = setTimeout(async () => { await runFind(); renderLog(); }, 150); });
   $('logFind').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); $('logFind').value = ''; runFind().then(renderLog); F.call.focus(); } else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); } });
@@ -1080,6 +1188,33 @@ function wire() {
   $('rWpm').addEventListener('change', () => rigSet(() => ({ wpm: Math.max(6, Math.min(48, Number($('rWpm').value) || 22)) })));
   $('rBreakIn').addEventListener('change', () => rigSet(() => ({ breakIn: $('rBreakIn').value })));
   $('btnRigPorts').addEventListener('click', () => refreshPorts());
+  const voiceSet = (patch) => guarded(async () => { await call(api.setVoice(patch())); await refresh(); renderRigSetup(); renderRig(); })();
+  $('vSource').addEventListener('change', () => voiceSet(() => ({ source: $('vSource').value })));
+  $('vVoice').addEventListener('change', () => voiceSet(() => ({ voice: $('vVoice').value })));
+  $('vRate').addEventListener('change', () => voiceSet(() => ({ rate: Number($('vRate').value) })));
+  $('vVolume').addEventListener('change', () => voiceSet(() => ({ volume: Number($('vVolume').value) })));
+  $('vOutput').addEventListener('change', () => voiceSet(() => ({ outputId: $('vOutput').value, outputLabel: $('vOutput').value ? $('vOutput').selectedOptions[0].textContent : '' })));
+  $('vPtt').addEventListener('change', () => voiceSet(() => ({ ptt: $('vPtt').value })));
+  $('vLead').addEventListener('change', () => voiceSet(() => ({ leadMs: Number($('vLead').value) || 0 })));
+  $('vPhonetic').addEventListener('change', () => voiceSet(() => ({ phonetic: $('vPhonetic').checked })));
+  $('vSectNames').addEventListener('change', () => voiceSet(() => ({ sectionNames: $('vSectNames').checked })));
+  $('vRefreshDev').addEventListener('click', () => { loadSoundDevices(); loadVoices(); });
+  const preview = (n) => async () => {
+    $('vState').textContent = 'Playing…'; $('vState').className = 'muted';
+    try { const said = await call(api.voicePreview(n)); $('vState').textContent = `Said: ${said}`; $('vState').className = 'status good'; }
+    catch (err) { $('vState').textContent = err.message; $('vState').className = 'status bad'; }
+    S.voiceStateMsg = true; S.voiceStateUntil = Date.now() + 8000;
+  };
+  $('vPreview').addEventListener('click', preview(1));
+  $('vPreview6').addEventListener('click', preview(6));
+  $('kSay').addEventListener('keydown', async (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault(); e.stopPropagation();
+      const text = $('kSay').value.trim();
+      if (!text) return;
+      try { const said = await call(api.voiceSay(text)); setStatus(`Said: ${said}`, 'good'); $('kSay').value = ''; } catch (err) { setStatus(err.message, 'bad'); }
+    } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (S.state.rig.sending) stopSending(); else { $('kSay').value = ''; F.call.focus(); } }
+  });
   const wsjtxSet = (patch) => guarded(async () => { await call(api.setWsjtx(patch())); await refresh(); renderWsjtxSetup(); })();
   $('wEnabled').addEventListener('change', () => wsjtxSet(() => ({ enabled: $('wEnabled').checked })));
   $('wFollow').addEventListener('change', () => wsjtxSet(() => ({ follow: $('wFollow').checked })));

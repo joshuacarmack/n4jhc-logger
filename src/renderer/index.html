@@ -2,7 +2,7 @@
 <html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; media-src 'self' blob:">
   <title>N4JHC Logger</title>
   <link rel="stylesheet" href="../../node_modules/leaflet/dist/leaflet.css">
   <link rel="stylesheet" href="styles.css">
@@ -126,8 +126,9 @@
           <button id="kStop" class="k-stop">Stop sending <kbd>Esc</kbd></button>
           <span class="wpm" id="kWpmBox">Keyer speed <button id="kWpmDown">−</button><b id="kWpmVal"></b> WPM<button id="kWpmUp">+</button> <span class="muted">(PgUp / PgDn)</span></span>
         </div>
+        <div class="k-free hidden" id="kSayBox"><label>Say any text<input id="kSay" class="cw-free" placeholder="Type words, Enter speaks them on the air" autocomplete="off"></label></div>
         <div class="k-free" id="kFreeBox"><label>Send any CW<input id="kFree" class="cw-free" placeholder="Type text, Enter sends" autocomplete="off" spellcheck="false"></label></div>
-        <p class="k-esm"><label class="inline"><input type="checkbox" id="kEsm"> <b>Enter sends messages</b> (CW, this station)</label><br>
+        <p class="k-esm"><label class="inline"><input type="checkbox" id="kEsm"> <b>Enter sends messages</b> (CW, and phone with synthesized voice; this station)</label><br>
           <span class="muted">Empty call box: Enter sends CQ (F1). A call with <b>?</b> like <span class="mono">K4?</span>: sends it as typed (F5). A call: sends their call and our exchange (F6) and jumps to Class. Exchange filled in: logs the QSO and sends TU (F3). F5 also sends a partial call with ? any time.</span></p>
         <p><button id="kEdit">Edit messages…</button> <span class="muted">Messages are shared by every station. Editing needs the settings password.</span></p>
       </div>
@@ -183,6 +184,23 @@
           <label>Break-in for CW<select id="rBreakIn"><option value="semi">Turn on semi break-in (recommended)</option><option value="full">Turn on full break-in (QSK)</option><option value="leave">Leave as set on the radio</option></select></label>
         </div>
         <p><button id="btnRigPorts">Refresh ports</button> <span id="rigSetupState" class="muted"></span></p>
+        <h3 id="voiceHead">Phone messages (this station)</h3>
+        <p class="muted">In phone, F1–F8 can play the radio's own voice memories, or the logger can speak each message with this computer's built-in voice (no internet needed), spelling calls phonetically. No recording needed, and it always says the call in the box.</p>
+        <p><label class="inline">Phone messages <select id="vSource"><option value="memory">Radio voice memories T1–T8</option><option value="tts">Synthesized voice (text to speech)</option></select></label></p>
+        <div id="vTtsBox">
+          <p class="muted">IC-7300 setup for synthesized voice: on the radio, Menu › Set › Connectors › MOD Input › <b>DATA OFF MOD</b>: <b>MIC,USB</b> (or USB), and <b>USB MOD Level</b> about 50%. Pick the radio's sound device below (on Windows it shows as <b>USB Audio CODEC</b>). Set the level so ALC just moves on the meter.</p>
+          <div class="form-grid">
+            <label>Voice<select id="vVoice"></select></label>
+            <label>Speed<select id="vRate"></select></label>
+            <label>Volume<input id="vVolume" type="range" min="10" max="100" step="5"></label>
+            <label class="span2">Sound out to the radio<select id="vOutput"></select></label>
+            <label>Transmit<select id="vPtt"><option value="civ">Key the radio over CI-V (recommended)</option><option value="vox">Don't key: the radio's VOX does it</option></select></label>
+            <label>Wait after keying (ms)<input id="vLead" type="number" min="0" max="1000" step="50"></label>
+          </div>
+          <p><label class="inline"><input type="checkbox" id="vPhonetic"> Spell calls phonetically (Whiskey Four Tango…)</label>
+            <label class="inline"><input type="checkbox" id="vSectNames"> Say section names (Tennessee, not Tango November)</label></p>
+          <p><button id="vPreview">Hear F1 on this computer</button> <button id="vPreview6">Hear F6</button> <button id="vRefreshDev">Refresh sound devices</button> <span id="vState" class="muted"></span></p>
+        </div>
         <h3>WSJT-X (this station)</h3>
         <p class="muted">FT8 and FT4 contacts that WSJT-X (or JTDX) logs here go straight into this station's log, with this station's operator, and sync like any other QSO. In WSJT-X: Settings › Reporting › UDP Server <b>127.0.0.1</b>, port <b>the same as below</b> (2237 unless you changed it). Settings › Advanced › Special operating activity: <b>ARRL Field Day</b>, so the class and section come with each contact. Then press Log QSO in WSJT-X as usual.</p>
         <div id="wWarn" class="warnbox hidden"></div>
@@ -230,8 +248,8 @@
           <label>Ingest secret<input id="dSecret" type="password" autocomplete="off"></label>
         </div>
         <h3 id="macroHead">Messages F1–F8 (shared)</h3>
-        <p class="muted">In CW the logger keys the text through the radio's keyer. In phone it plays the radio's voice memory with the same number (record T1–T8 on the radio: MENU › VOICE, in SSB mode). Fill-ins: <span class="mono">{MYCALL} {MYCLASS} {MYSECT} {CALL} {OP}</span>.</p>
-        <table class="macro-edit"><thead><tr><th>Key</th><th>Label</th><th>CW text</th><th>Voice memory</th></tr></thead><tbody id="macroEdit"></tbody></table>
+        <p class="muted">In CW the logger keys the text through the radio's keyer. In phone it plays the radio's voice memory with the same number (record T1–T8 on the radio: MENU › VOICE, in SSB mode), or with synthesized voice on (Setup › Radio › Phone messages) it speaks the Spoken text, calls spelled phonetically. Fill-ins: <span class="mono">{MYCALL} {MYCLASS} {MYSECT} {CALL} {OP}</span>.</p>
+        <table class="macro-edit"><thead><tr><th>Key</th><th>Label</th><th>CW text</th><th>Voice memory</th><th>Spoken (synthesized voice)</th></tr></thead><tbody id="macroEdit"></tbody></table>
         <p><button id="btnSaveMacros">Save messages</button> <button id="btnResetMacros">Reset to defaults</button></p>
         <h3>Stream Deck</h3>
         <p class="muted">Buttons on a Stream Deck (or anything that can open a web address) can send messages while the logger runs. In the Stream Deck app, use the <b>Website</b> action with <b>GET request in background</b> ticked, or a Web Requests plugin, and paste one of these addresses. They only work from this computer. A simpler option: a <b>Hotkey</b> action that presses F1–F8 while the logger is in front.</p>
