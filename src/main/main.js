@@ -975,7 +975,10 @@ function registerIpc() {
     const op = operators().find((o) => o.call === station().operator);
     return checkFrequency(khz, { band, modeGroup, license: op ? op.license : undefined });
   });
+  // Bonus claims and proof notes change the claimed score, so they need the
+  // settings password like the rest of the event setup.
   handle('bonus:set', (id, value) => {
+    requireUnlocked();
     const c = claims();
     if (!value) delete c[id];
     else c[id] = value;
@@ -985,6 +988,7 @@ function registerIpc() {
   });
 
   handle('bonus:note', (id, text) => {
+    requireUnlocked();
     const n = bonusNotes();
     const t = String(text || '').trim().slice(0, 500);
     if (!t) delete n[id]; else n[id] = t;

@@ -154,6 +154,8 @@
         <div id="scoreDetail" class="score-detail"></div>
         <p><button id="btnSummary" class="primary">Submission summary…</button> <span class="muted">One printable page with the score, QSOs by band and mode, and every bonus or objective with its proof note, for the entry form.</span></p>
         <h3 id="bonusHead">Bonus checklist</h3>
+        <div id="scoreLock" class="lock-inline hidden"><span>🔒 Bonus claims are locked. Only someone with the settings password can tick bonuses or change proof notes.</span>
+          <span><input id="scoreUnlockPw" type="password" autocomplete="off" placeholder="Settings password"> <button id="btnScoreUnlock">Unlock</button> <span id="scoreUnlockMsg" class="status bad"></span></span></div>
         <p class="muted" id="bonusHelp">Tick a bonus when it is done and write where the proof is (photo, radiogram, sign-in sheet). Shared by every station. Greyed bonuses don't apply to your class.</p>
         <table id="bonusList" class="bonus-list"></table>
       </div>
@@ -176,109 +178,154 @@
       </div>
 
       <div class="tab hidden" id="tab-setup">
-        <div id="setupLock" class="lock hidden">
-          <h3>Settings are locked</h3>
-          <p>Enter the settings password to change event and station setup.</p>
-          <p><input id="unlockPw" type="password" autocomplete="off"> <button id="btnUnlock" class="primary">Unlock</button></p>
-          <p id="unlockMsg" class="status bad"></p>
-        </div>
-        <h3>Radio (this station)</h3>
-        <p class="muted small">Anyone can set up this station's radio; it doesn't need the settings password.</p>
-        <p class="muted">Icom IC-7300 over its USB cable. On the radio: Menu › Set › Connectors › CI-V: CI-V USB Port <b>Unlink from [REMOTE]</b>, CI-V USB Baud Rate <b>19200</b>, CI-V Address <b>94h</b>. For CW the logger turns the radio's break-in (BK-IN) on if it is off; without it the radio only plays sidetone and doesn't transmit.</p>
-        <p><label class="inline"><input type="checkbox" id="rEnabled"> Use a radio at this station</label>
-          <label class="inline"><input type="checkbox" id="rFollow"> Band, mode and kHz follow the radio</label></p>
-        <div class="form-grid">
-          <label>Port<select id="rPort"></select></label>
-          <label>Baud<select id="rBaud"><option>4800</option><option>9600</option><option>19200</option><option>38400</option><option>57600</option><option>115200</option></select></label>
-          <label>CI-V address (hex)<input id="rAddress" placeholder="94"></label>
-          <label>Keyer WPM<input id="rWpm" type="number" min="6" max="48"></label>
-          <label>Break-in for CW<select id="rBreakIn"><option value="semi">Turn on semi break-in (recommended)</option><option value="full">Turn on full break-in (QSK)</option><option value="leave">Leave as set on the radio</option></select></label>
-        </div>
-        <p><button id="btnRigPorts">Refresh ports</button> <span id="rigSetupState" class="muted"></span></p>
-        <h3 id="voiceHead">Phone messages (this station)</h3>
-        <p class="muted">In phone, F1–F8 can play the radio's own voice memories, or the logger can speak each message with this computer's built-in voice (no internet needed), spelling calls phonetically. No recording needed, and it always says the call in the box.</p>
-        <p><label class="inline">Phone messages <select id="vSource"><option value="memory">Radio voice memories T1–T8</option><option value="tts">Synthesized voice (text to speech)</option></select></label></p>
-        <div id="vTtsBox">
-          <p class="muted">IC-7300 setup for synthesized voice: on the radio, Menu › Set › Connectors › MOD Input › <b>DATA OFF MOD</b>: <b>MIC,USB</b> (or USB), and <b>USB MOD Level</b> about 50%. Pick the radio's sound device below (on Windows it shows as <b>USB Audio CODEC</b>). Set the level so ALC just moves on the meter.</p>
-          <div class="form-grid">
-            <label>Voice<select id="vVoice"></select></label>
-            <label>Speed<select id="vRate"></select></label>
-            <label>Volume<input id="vVolume" type="range" min="10" max="100" step="5"></label>
-            <label class="span2">Sound out to the radio<select id="vOutput"></select></label>
-            <label>Transmit<select id="vPtt"><option value="civ">Key the radio over CI-V (recommended)</option><option value="vox">Don't key: the radio's VOX does it</option></select></label>
-            <label>Wait after keying (ms)<input id="vLead" type="number" min="0" max="1000" step="50"></label>
+        <div id="lockBar" class="lockbar"></div>
+        <div class="setup-wrap">
+          <nav class="setup-nav" id="setupNav">
+            <div class="nav-group">Anyone can change</div>
+            <button data-spage="radio"><span class="nav-label">Radio</span><span class="nav-flag" data-flag="radio"></span></button>
+            <button data-spage="voice"><span class="nav-label">Phone messages</span><span class="nav-flag" data-flag="voice"></span></button>
+            <button data-spage="wsjtx"><span class="nav-label">WSJT-X</span><span class="nav-flag" data-flag="wsjtx"></span></button>
+            <div class="nav-group" id="navLockedHead">Needs the password</div>
+            <button data-spage="event"><span class="nav-label">Event</span><span class="nav-flag" data-flag="event"></span></button>
+            <button data-spage="station"><span class="nav-label">Station</span><span class="nav-flag" data-flag="station"></span></button>
+            <button data-spage="operators"><span class="nav-label">Operators</span><span class="nav-flag" data-flag="operators"></span></button>
+            <button data-spage="messages"><span class="nav-label">Messages F1–F8</span><span class="nav-flag" data-flag="messages"></span></button>
+            <button data-spage="network"><span class="nav-label">Network</span><span class="nav-flag" data-flag="network"></span></button>
+            <button data-spage="dashboard"><span class="nav-label">Public dashboard</span><span class="nav-flag" data-flag="dashboard"></span></button>
+            <button data-spage="deck"><span class="nav-label">Stream Deck</span><span class="nav-flag" data-flag="deck"></span></button>
+            <button data-spage="updates"><span class="nav-label">Updates</span><span class="nav-flag" data-flag="updates"></span></button>
+            <button data-spage="backup"><span class="nav-label">Backups and export</span><span class="nav-flag" data-flag="backup"></span></button>
+            <button data-spage="password"><span class="nav-label">Password</span><span class="nav-flag" data-flag="password"></span></button>
+          </nav>
+          <div class="setup-pages">
+            <div id="setupLock" class="lock hidden">
+              <h3>This page is locked</h3>
+              <p>Event setup, shared messages, network and the score claims need the settings password.</p>
+              <p><input id="unlockPw" type="password" autocomplete="off" placeholder="Settings password"> <button id="btnUnlock" class="primary">Unlock</button></p>
+              <p id="unlockMsg" class="status bad"></p>
+            </div>
+          <section class="spage hidden" data-page="radio">
+            <h2 class="spage-title">Radio <span class="scope">this station</span></h2>
+            <p class="muted">Icom IC-7300 over its USB cable. On the radio: Menu › Set › Connectors › CI-V: CI-V USB Port <b>Unlink from [REMOTE]</b>, CI-V USB Baud Rate <b>19200</b>, CI-V Address <b>94h</b>. For CW the logger turns the radio's break-in (BK-IN) on if it is off; without it the radio only plays sidetone and doesn't transmit.</p>
+            <p><label class="inline"><input type="checkbox" id="rEnabled"> Use a radio at this station</label>
+              <label class="inline"><input type="checkbox" id="rFollow"> Band, mode and kHz follow the radio</label></p>
+            <div class="form-grid">
+              <label>Port<select id="rPort"></select></label>
+              <label>Baud<select id="rBaud"><option>4800</option><option>9600</option><option>19200</option><option>38400</option><option>57600</option><option>115200</option></select></label>
+              <label>CI-V address (hex)<input id="rAddress" placeholder="94"></label>
+              <label>Keyer WPM<input id="rWpm" type="number" min="6" max="48"></label>
+              <label>Break-in for CW<select id="rBreakIn"><option value="semi">Turn on semi break-in (recommended)</option><option value="full">Turn on full break-in (QSK)</option><option value="leave">Leave as set on the radio</option></select></label>
+            </div>
+            <p><button id="btnRigPorts">Refresh ports</button> <span id="rigSetupState" class="muted"></span></p>
+          </section>
+          <section class="spage hidden" data-page="voice">
+            <h2 class="spage-title">Phone messages <span class="scope">this station</span></h2>
+            <p class="muted">In phone, F1–F8 can play the radio's own voice memories, or the logger can speak each message with this computer's built-in voice (no internet needed), spelling calls phonetically. No recording needed, and it always says the call in the box.</p>
+            <p><label class="inline">Phone messages <select id="vSource"><option value="memory">Radio voice memories T1–T8</option><option value="tts">Synthesized voice (text to speech)</option></select></label></p>
+            <div id="vTtsBox">
+              <p class="muted">IC-7300 setup for synthesized voice: on the radio, Menu › Set › Connectors › MOD Input › <b>DATA OFF MOD</b>: <b>MIC,USB</b> (or USB), and <b>USB MOD Level</b> about 50%. Pick the radio's sound device below (on Windows it shows as <b>USB Audio CODEC</b>). Set the level so ALC just moves on the meter.</p>
+              <div class="form-grid">
+                <label>Voice<select id="vVoice"></select></label>
+                <label>Speed<select id="vRate"></select></label>
+                <label>Volume<input id="vVolume" type="range" min="10" max="100" step="5"></label>
+                <label class="span2">Sound out to the radio<select id="vOutput"></select></label>
+                <label>Transmit<select id="vPtt"><option value="civ">Key the radio over CI-V (recommended)</option><option value="vox">Don't key: the radio's VOX does it</option></select></label>
+                <label>Wait after keying (ms)<input id="vLead" type="number" min="0" max="1000" step="50"></label>
+              </div>
+              <div id="vNeural">
+                <h4>Natural voices</h4>
+                <p class="muted small">Much more lifelike than the computer's built-in voices. Each one downloads once (about 67 MB), then works with no internet. <b>Download them at home before Field Day</b>, on every station that will use one.</p>
+                <table class="voices"><tbody id="vNeuralList"></tbody></table>
+              </div>
+              <p><label class="inline"><input type="checkbox" id="vPhonetic"> Spell calls phonetically (Whiskey Four Tango…)</label>
+                <label class="inline"><input type="checkbox" id="vSectNames"> Say section names (Tennessee, not Tango November)</label></p>
+              <p><button id="vPreview">Hear F1 on this computer</button> <button id="vPreview6">Hear F6</button> <button id="vRefreshDev">Refresh sound devices</button> <span id="vState" class="muted"></span></p>
+            </div>
+          </section>
+          <section class="spage hidden" data-page="wsjtx">
+            <h2 class="spage-title">WSJT-X <span class="scope">this station</span></h2>
+            <p class="muted">FT8 and FT4 contacts that WSJT-X (or JTDX) logs here go straight into this station's log, with this station's operator, and sync like any other QSO. In WSJT-X: Settings › Reporting › UDP Server <b>127.0.0.1</b>, port <b>the same as below</b> (2237 unless you changed it). Settings › Advanced › Special operating activity: <b>ARRL Field Day</b>, so the class and section come with each contact. Then press Log QSO in WSJT-X as usual.</p>
+            <div id="wWarn" class="warnbox hidden"></div>
+            <p><label class="inline"><input type="checkbox" id="wEnabled"> Log contacts from WSJT-X</label>
+              <label class="inline"><input type="checkbox" id="wFollow"> Band and mode follow WSJT-X (when the radio above isn't connected)</label></p>
+            <div class="form-grid">
+              <label>UDP port<input id="wPort" type="number" min="1024" max="65535" placeholder="2237"></label>
+              <label>Multicast group (optional)<input id="wGroup" placeholder="leave empty, or 224.0.0.1"></label>
+            </div>
+            <p class="muted small">To share WSJT-X with another program such as GridTracker, set WSJT-X's UDP Server to a multicast group like 224.0.0.1 and put the same group here.</p>
+            <p><span id="wState" class="muted"></span></p>
+            <div id="wLog" class="small"></div>
+          </section>
+          <section class="spage hidden" data-page="event" data-locked>
+            <h2 class="spage-title">Event <span class="scope">shared</span></h2>
+            <p><label class="inline">Contest <select id="sEventType"></select></label> <span id="eventCounts" class="muted"></span></p>
+            <div class="form-grid">
+              <label>Club call<input id="sCall"></label>
+              <label id="sGotaWrap">GOTA call<input id="sGota"></label>
+              <label><span id="sClassLabel">Class</span><input id="sClass" placeholder="4A"></label>
+              <label>Section<input id="sSection" placeholder="TN"></label>
+              <label>Power<select id="sPower"></select></label>
+              <label>Club name<input id="sClub"></label>
+            </div>
+          </section>
+          <section class="spage hidden" data-page="station" data-locked>
+            <h2 class="spage-title">Station name and role <span class="scope">this station</span></h2>
+            <div class="form-grid">
+              <label>Station name<input id="sStationName" placeholder="20m phone"></label>
+              <label>Role<select id="sRole"><option value="main">Main</option><option value="gota">GOTA</option><option value="vhf">Free VHF</option></select></label>
+            </div>
+          </section>
+          <section class="spage hidden" data-page="operators" data-locked>
+            <h2 class="spage-title">Operators <span class="scope">shared</span></h2>
+            <p class="muted">Everyone who will operate, with their license class. The class drives the band plan warnings. Operators pick themselves from the top bar (Ctrl+O), and can add themselves there too.</p>
+            <div id="opAdmin" class="op-admin"></div>
+          </section>
+          <section class="spage hidden" data-page="messages" data-locked>
+            <h2 class="spage-title">Messages F1–F8 <span class="scope">shared</span></h2>
+            <p class="muted">In CW the logger keys the text through the radio's keyer. In phone it plays the radio's voice memory with the same number (record T1–T8 on the radio: MENU › VOICE, in SSB mode), or with synthesized voice on (Setup › Phone messages) it speaks the Spoken text, calls spelled phonetically. Fill-ins: <span class="mono">{MYCALL} {MYCLASS} {MYSECT} {CALL} {OP}</span>.</p>
+            <table class="macro-edit"><thead><tr><th>Key</th><th>Label</th><th>CW text</th><th>Voice memory</th><th>Spoken (synthesized voice)</th></tr></thead><tbody id="macroEdit"></tbody></table>
+            <p><button id="btnSaveMacros">Save messages</button> <button id="btnResetMacros">Reset to defaults</button></p>
+          </section>
+          <section class="spage hidden" data-page="network" data-locked>
+            <h2 class="spage-title">Network <span class="scope">this station</span></h2>
+            <p class="muted">Every station needs the same event key. Stations find each other on the wifi by themselves; list IP addresses only if they don't.</p>
+            <div class="form-grid">
+              <label>Event key<input id="nKey" type="password" autocomplete="off" placeholder="Same on every station"></label>
+              <label class="span2">Manual peers (optional)<input id="nPeers" placeholder="192.168.1.21 192.168.1.22"></label>
+            </div>
+            <p><label class="inline"><input type="checkbox" id="nAdmin"> Serve the admin dashboard from this station (TCP 47813, read-only, password protected)</label></p>
+          </section>
+          <section class="spage hidden" data-page="dashboard" data-locked>
+            <h2 class="spage-title">Public dashboard <span class="scope">shared</span></h2>
+            <div class="form-grid">
+              <label class="span2">Worker URL<input id="dUrl" placeholder="https://w4trc-fieldday.example.workers.dev"></label>
+              <label>Ingest secret<input id="dSecret" type="password" autocomplete="off"></label>
+            </div>
+          </section>
+          <section class="spage hidden" data-page="deck" data-locked>
+            <h2 class="spage-title">Stream Deck <span class="scope">this station</span></h2>
+            <p class="muted">Buttons on a Stream Deck (or anything that can open a web address) can send messages while the logger runs. In the Stream Deck app, use the <b>Website</b> action with <b>GET request in background</b> ticked, or a Web Requests plugin, and paste one of these addresses. They only work from this computer. A simpler option: a <b>Hotkey</b> action that presses F1–F8 while the logger is in front.</p>
+            <div id="deckLinks" class="deck-links"></div>
+          </section>
+          <section class="spage hidden" data-page="updates" data-locked>
+            <h2 class="spage-title">Updates <span class="scope">this station</span></h2>
+            <p><label class="inline"><input type="checkbox" id="uChecks"> Check GitHub for new versions</label> <button id="uCheckNow">Check now</button></p>
+            <p id="uState" class="muted"></p>
+            <p id="uAutoRow"><label class="inline"><input type="checkbox" id="uOnQuit"> Install a downloaded update when the logger closes</label><br><span class="muted">This Windows install downloads new versions by itself and installs only when you say so, or when you close the logger if this is ticked. Never while you are operating.</span></p>
+          </section>
+          <section class="spage hidden" data-page="backup" data-locked>
+            <h2 class="spage-title">Backups and export <span class="scope">this station</span></h2>
+            <p class="muted">Every 10 minutes this station writes an ADIF copy of the whole log to the backup folder.</p>
+            <p>Folder: <span id="backupDir" class="mono"></span> <button id="btnBackupDir">Change…</button> <button id="btnBackupNow">Back up now</button></p>
+            <p id="lastBackup" class="muted"></p>
+            <p><button id="btnAdif">Export ADIF…</button> <button id="btnCabrillo">Export Cabrillo…</button></p>
+          </section>
+          <section class="spage hidden" data-page="password" data-locked>
+            <h2 class="spage-title">Settings password <span class="scope">shared</span></h2>
+            <p id="pwState" class="muted"></p>
+            <p><input id="newPw" type="password" autocomplete="new-password" placeholder="New password"> <button id="btnSetPw">Set password</button> <button id="btnClearPw">Remove password</button> <button id="btnLockNow">Lock now</button></p>
+          </section>
           </div>
-          <div id="vNeural">
-            <h4>Natural voices</h4>
-            <p class="muted small">Much more lifelike than the computer's built-in voices. Each one downloads once (about 67 MB), then works with no internet. <b>Download them at home before Field Day</b>, on every station that will use one.</p>
-            <table class="voices"><tbody id="vNeuralList"></tbody></table>
-          </div>
-          <p><label class="inline"><input type="checkbox" id="vPhonetic"> Spell calls phonetically (Whiskey Four Tango…)</label>
-            <label class="inline"><input type="checkbox" id="vSectNames"> Say section names (Tennessee, not Tango November)</label></p>
-          <p><button id="vPreview">Hear F1 on this computer</button> <button id="vPreview6">Hear F6</button> <button id="vRefreshDev">Refresh sound devices</button> <span id="vState" class="muted"></span></p>
-        </div>
-        <h3>WSJT-X (this station)</h3>
-        <p class="muted">FT8 and FT4 contacts that WSJT-X (or JTDX) logs here go straight into this station's log, with this station's operator, and sync like any other QSO. In WSJT-X: Settings › Reporting › UDP Server <b>127.0.0.1</b>, port <b>the same as below</b> (2237 unless you changed it). Settings › Advanced › Special operating activity: <b>ARRL Field Day</b>, so the class and section come with each contact. Then press Log QSO in WSJT-X as usual.</p>
-        <div id="wWarn" class="warnbox hidden"></div>
-        <p><label class="inline"><input type="checkbox" id="wEnabled"> Log contacts from WSJT-X</label>
-          <label class="inline"><input type="checkbox" id="wFollow"> Band and mode follow WSJT-X (when the radio above isn't connected)</label></p>
-        <div class="form-grid">
-          <label>UDP port<input id="wPort" type="number" min="1024" max="65535" placeholder="2237"></label>
-          <label>Multicast group (optional)<input id="wGroup" placeholder="leave empty, or 224.0.0.1"></label>
-        </div>
-        <p class="muted small">To share WSJT-X with another program such as GridTracker, set WSJT-X's UDP Server to a multicast group like 224.0.0.1 and put the same group here.</p>
-        <p><span id="wState" class="muted"></span></p>
-        <div id="wLog" class="small"></div>
-        <div id="setupBody">
-        <h3>Event (shared by every station)</h3>
-        <p><label class="inline">Contest <select id="sEventType"></select></label> <span id="eventCounts" class="muted"></span></p>
-        <div class="form-grid">
-          <label>Club call<input id="sCall"></label>
-          <label id="sGotaWrap">GOTA call<input id="sGota"></label>
-          <label><span id="sClassLabel">Class</span><input id="sClass" placeholder="4A"></label>
-          <label>Section<input id="sSection" placeholder="TN"></label>
-          <label>Power<select id="sPower"></select></label>
-          <label>Club name<input id="sClub"></label>
-        </div>
-        <h3>This station</h3>
-        <div class="form-grid">
-          <label>Station name<input id="sStationName" placeholder="20m phone"></label>
-          <label>Role<select id="sRole"><option value="main">Main</option><option value="gota">GOTA</option><option value="vhf">Free VHF</option></select></label>
-        </div>
-        <h3>Operators</h3>
-        <p class="muted">Pick the operator from the top bar (Ctrl+O). License class drives the band plan warnings.</p>
-        <div id="opAdmin" class="op-admin"></div>
-        <h3>Settings password</h3>
-        <p id="pwState" class="muted"></p>
-        <p><input id="newPw" type="password" autocomplete="new-password" placeholder="New password"> <button id="btnSetPw">Set password</button> <button id="btnClearPw">Remove password</button> <button id="btnLockNow">Lock now</button></p>
-        <h3>Network (this station)</h3>
-        <p class="muted">Every station needs the same event key. Stations find each other on the wifi by themselves; list IP addresses only if they don't.</p>
-        <div class="form-grid">
-          <label>Event key<input id="nKey" type="password" autocomplete="off" placeholder="Same on every station"></label>
-          <label class="span2">Manual peers (optional)<input id="nPeers" placeholder="192.168.1.21 192.168.1.22"></label>
-        </div>
-        <p><label class="inline"><input type="checkbox" id="nAdmin"> Serve the admin dashboard from this station (TCP 47813, read-only, password protected)</label></p>
-        <h3>Public dashboard (shared)</h3>
-        <div class="form-grid">
-          <label class="span2">Worker URL<input id="dUrl" placeholder="https://w4trc-fieldday.example.workers.dev"></label>
-          <label>Ingest secret<input id="dSecret" type="password" autocomplete="off"></label>
-        </div>
-        <h3 id="macroHead">Messages F1–F8 (shared)</h3>
-        <p class="muted">In CW the logger keys the text through the radio's keyer. In phone it plays the radio's voice memory with the same number (record T1–T8 on the radio: MENU › VOICE, in SSB mode), or with synthesized voice on (Setup › Radio › Phone messages) it speaks the Spoken text, calls spelled phonetically. Fill-ins: <span class="mono">{MYCALL} {MYCLASS} {MYSECT} {CALL} {OP}</span>.</p>
-        <table class="macro-edit"><thead><tr><th>Key</th><th>Label</th><th>CW text</th><th>Voice memory</th><th>Spoken (synthesized voice)</th></tr></thead><tbody id="macroEdit"></tbody></table>
-        <p><button id="btnSaveMacros">Save messages</button> <button id="btnResetMacros">Reset to defaults</button></p>
-        <h3>Stream Deck</h3>
-        <p class="muted">Buttons on a Stream Deck (or anything that can open a web address) can send messages while the logger runs. In the Stream Deck app, use the <b>Website</b> action with <b>GET request in background</b> ticked, or a Web Requests plugin, and paste one of these addresses. They only work from this computer. A simpler option: a <b>Hotkey</b> action that presses F1–F8 while the logger is in front.</p>
-        <div id="deckLinks" class="deck-links"></div>
-        <h3>Updates</h3>
-        <p><label class="inline"><input type="checkbox" id="uChecks"> Check GitHub for new versions</label> <button id="uCheckNow">Check now</button></p>
-        <p id="uState" class="muted"></p>
-        <p id="uAutoRow"><label class="inline"><input type="checkbox" id="uOnQuit"> Install a downloaded update when the logger closes</label><br><span class="muted">This Windows install downloads new versions by itself and installs only when you say so, or when you close the logger if this is ticked. Never while you are operating.</span></p>
-        <h3>Backups and export</h3>
-        <p class="muted">Every 10 minutes this station writes an ADIF copy of the whole log to the backup folder.</p>
-        <p>Folder: <span id="backupDir" class="mono"></span> <button id="btnBackupDir">Change…</button> <button id="btnBackupNow">Back up now</button></p>
-        <p id="lastBackup" class="muted"></p>
-        <p><button id="btnAdif">Export ADIF…</button> <button id="btnCabrillo">Export Cabrillo…</button></p>
         </div>
       </div>
     </section>

@@ -159,6 +159,13 @@ function renderScore() {
   $('bonusHelp').textContent = wfd
     ? 'Objectives multiply the QSO points. The first four are worked out from the log; tick the rest when done and write where the proof is. Shared by every station.'
     : 'Tick a bonus when it is done and write where the proof is (photo, radiogram, sign-in sheet). Shared by every station. Greyed bonuses don\'t apply to your class.';
+  const locked = isLocked();
+  $('scoreLock').classList.toggle('hidden', !locked);
+  $('bonusList').classList.toggle('locked', locked);
+  for (const el of document.querySelectorAll('#bonusList [data-bonus], #bonusList [data-note]')) {
+    const derived = el.dataset.bonus && S.static.bonuses.find((b) => b.id === el.dataset.bonus)?.derived;
+    el.disabled = locked || Boolean(derived);
+  }
   for (const b of S.static.bonuses) {
     const el = document.querySelector(`[data-bonus="${b.id}"]`);
     if (!el || document.activeElement === el) continue;
@@ -185,6 +192,24 @@ function renderScore() {
   }
 }
 
+function isLocked() {
+  const { auth } = S.state;
+  return auth.hasPassword && !auth.unlocked;
+}
+
+// Setup is split into pages with a list on the left. Locked pages show the
+// unlock box instead of their settings until the password is entered.
+function showSetupPage(name) {
+  const pages = [...document.querySelectorAll('.spage')];
+  const page = pages.find((p) => p.dataset.page === name) || pages[0];
+  S.setupPage = page.dataset.page;
+  const lockedPage = page.hasAttribute('data-locked') && S.state && isLocked();
+  pages.forEach((p) => p.classList.toggle('hidden', p !== page || lockedPage));
+  $('setupLock').classList.toggle('hidden', !lockedPage);
+  if (lockedPage) $('setupLock').querySelector('h3').textContent = `${page.querySelector('.spage-title').firstChild.textContent.trim()} is locked`;
+  document.querySelectorAll('#setupNav [data-spage]').forEach((b) => b.classList.toggle('active', b.dataset.spage === S.setupPage));
+}
+
 function renderSetup() {
   const { event, station } = S.state;
   const set = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v ?? ''; };
@@ -195,9 +220,28 @@ function renderSetup() {
   set('sSection', event.section); set('sPower', event.power); set('sClub', event.club);
   set('sStationName', station.name); set('sRole', station.role);
   const { auth } = S.state;
-  const locked = auth.hasPassword && !auth.unlocked;
-  $('setupLock').classList.toggle('hidden', !locked);
-  $('setupBody').classList.toggle('hidden', locked);
+  const locked = isLocked();
+  showSetupPage(S.setupPage);
+  const mins = auth.until ? Math.max(1, Math.ceil((auth.until - Date.now()) / 60000)) : 0;
+  $('lockBar').className = 'lockbar ' + (!auth.hasPassword ? 'open' : locked ? 'locked' : 'unlocked');
+  $('lockBar').innerHTML = !auth.hasPassword
+    ? '<b>⚠ No settings password.</b> <span>Anyone can change the event, the shared messages and the score. Set one before Field Day.</span> <button data-spage-go="password">Set a password</button>'
+    : locked
+      ? '<b>🔒 Locked.</b> <span>Radio, phone messages and WSJT-X can be changed by anyone. The rest, and the bonus claims on the Score tab, need the settings password.</span>'
+      : `<b>🔓 Unlocked</b> <span>on this station. Locks again ${mins} min after the last change.</span> <button id="btnLockBar">Lock now</button>`;
+  document.querySelectorAll('#setupNav [data-spage]').forEach((b) => b.classList.toggle('locked', locked && Boolean(document.querySelector(`.spage[data-page="${b.dataset.spage}"][data-locked]`))));
+  $('navLockedHead').textContent = locked ? '🔒 Needs the password' : auth.hasPassword ? '🔓 Needs the password' : 'Event and shared';
+  const flags = {
+    event: !event.call || !event.class || !event.section ? 'Missing call, class or section' : '',
+    operators: S.state.operators.length ? '' : 'No operators yet',
+    network: S.state.network && !S.state.network.keySet ? 'No event key' : '',
+    password: auth.hasPassword ? '' : 'No password set',
+  };
+  document.querySelectorAll('#setupNav [data-flag]').forEach((f) => {
+    const t = flags[f.dataset.flag] || '';
+    f.textContent = t ? '⚠' : '';
+    f.title = t;
+  });
   $('pwState').textContent = auth.hasPassword
     ? 'A settings password is set. Setup locks again 15 minutes after the last change.'
     : 'No password yet: anyone can change setup. Set one before Field Day.';
@@ -372,7 +416,7 @@ function renderNetwork() {
   F.band.classList.toggle('field-error', Boolean(bandWarn));
   F.mode.classList.toggle('field-error', Boolean(bandWarn));
 
-  $('netWarnings').innerHTML = (!n.keySet ? ['Set the event key in Setup so this station can sync.'] : []).concat(n.warnings.map((w) => w.text))
+  $('netWarnings').innerHTML = (!n.keySet ? ['Set the event key in Setup › Network so this station can sync.'] : []).concat(n.warnings.map((w) => w.text))
     .map((w) => `<div class="warnbox">${esc(w)}</div>`).join('');
   const full = !n.locked;
   $('netAdmin').classList.toggle('hidden', !full);
@@ -391,7 +435,7 @@ function renderNetwork() {
   }
   $('netSelf').textContent = `This station listens on port ${n.port ?? '—'}${n.keyId ? ` · event key id ${n.keyId}` : ''}. Logging never waits for the network.`;
   const lines = !n.dashboardUrl || !n.dashboardSecretSet
-    ? ['Dashboard uploads are off: set the Worker URL and ingest secret in Setup.']
+    ? ['Dashboard uploads are off: set the Worker URL and ingest secret in Setup › Public dashboard.']
     : [
       `Status: ${up.state === 'ok' ? 'connected' : up.state === 'error' ? 'not reaching the dashboard' : 'waiting'}`,
       `Last upload: ${ago(up.lastOk)}`,
@@ -1173,6 +1217,26 @@ function wire() {
     await refresh();
   });
   $('btnUnlock').addEventListener('click', unlock);
+  $('setupNav').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-spage]');
+    if (!b) return;
+    showSetupPage(b.dataset.spage);
+    if (!$('setupLock').classList.contains('hidden')) $('unlockPw').focus();
+  });
+  $('lockBar').addEventListener('click', guarded(async (e) => {
+    const go = e.target.closest('[data-spage-go]');
+    if (go) { showSetupPage(go.dataset.spageGo); $('newPw').focus(); return; }
+    if (e.target.closest('#btnLockBar')) { await call(api.lock()); await refresh(); }
+  }));
+  const scoreUnlock = guarded(async () => {
+    try {
+      await call(api.unlock($('scoreUnlockPw').value));
+      $('scoreUnlockPw').value = ''; $('scoreUnlockMsg').textContent = '';
+    } catch (err) { $('scoreUnlockMsg').textContent = err.message; }
+    await refresh();
+  });
+  $('btnScoreUnlock').addEventListener('click', scoreUnlock);
+  $('scoreUnlockPw').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); scoreUnlock(); } });
   $('unlockPw').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); unlock(); } });
   $('btnSetPw').addEventListener('click', guarded(async () => {
     await call(api.setPassword($('newPw').value)); $('newPw').value = '';
@@ -1231,8 +1295,8 @@ function wire() {
   $('kEsm').addEventListener('change', async () => { await call(api.setStation({ esm: $('kEsm').checked })); await refresh(); F.call.focus(); });
   $('kWpmUp').addEventListener('click', () => bumpWpm(2));
   $('kWpmDown').addEventListener('click', () => bumpWpm(-2));
-  $('kGoSetup').addEventListener('click', () => { showTab('setup'); $('rEnabled').scrollIntoView({ block: 'start' }); });
-  $('kEdit').addEventListener('click', () => { showTab('setup'); $('macroHead').scrollIntoView({ block: 'start' }); });
+  $('kGoSetup').addEventListener('click', () => { showTab('setup'); showSetupPage('radio'); });
+  $('kEdit').addEventListener('click', () => { showTab('setup'); showSetupPage('messages'); });
   $('macroBar').addEventListener('click', (e) => { const b = e.target.closest('[data-macro]'); if (b) { runMacro(Number(b.dataset.macro)); F.call.focus(); } });
   $('btnRigStop').addEventListener('click', () => { stopSending(); F.call.focus(); });
   $('sendBar').addEventListener('click', (e) => { if (e.target.closest('#sendStop')) { stopSending(); F.call.focus(); } });
@@ -1347,12 +1411,12 @@ function buildStaticUi() {
   if (S.staticWired) return;
   S.staticWired = true;
   $('bonusList').addEventListener('change', async (e) => {
-    const n = e.target.closest('[data-note]');
-    if (n) { await call(api.setBonusNote(n.dataset.note, n.value)); await refresh(); return; }
-    const el = e.target.closest('[data-bonus]');
-    if (!el) return;
-    const value = el.type === 'checkbox' ? el.checked : Number(el.value) || 0;
-    await call(api.setBonus(el.dataset.bonus, value));
+    try {
+      const n = e.target.closest('[data-note]');
+      if (n) await call(api.setBonusNote(n.dataset.note, n.value));
+      const el = !n && e.target.closest('[data-bonus]');
+      if (el) await call(api.setBonus(el.dataset.bonus, el.type === 'checkbox' ? el.checked : Number(el.value) || 0));
+    } catch (err) { setStatus(err.message, 'bad'); }
     await refresh();
   });
 }
