@@ -7,6 +7,16 @@ on:
         description: 'Publish a GitHub Release (v + the version in package.json)'
         type: boolean
         default: false
+      # For when GitHub had no Mac machine free and gave up on that half of a release.
+      mac_files_for:
+        description: 'Only build the Mac files, and add them to this published release (a tag, like v0.1.9)'
+        type: string
+        default: ''
+      mac_runner:
+        description: 'Mac machine to build on (try the Intel one when macos-latest has a long queue)'
+        type: choice
+        options: [macos-latest, macos-26-intel]
+        default: macos-latest
   push:
     tags: ['v*']
 
@@ -19,7 +29,7 @@ jobs:
   # Mac don't wait for each other; the Windows job publishes the release (that
   # is what auto-update reads) and the Mac files join it whenever they're done.
   prepare:
-    if: startsWith(github.ref, 'refs/tags/v') || inputs.release
+    if: ${{ !inputs.mac_files_for && (startsWith(github.ref, 'refs/tags/v') || inputs.release) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -58,18 +68,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            script: build:win
-            files: dist/*.exe dist/*.exe.blockmap dist/latest.yml
-          - os: macos-latest
-            script: build:mac
-            files: dist/*.dmg dist/*.zip
-    runs-on: ${{ matrix.os }}
+        target: ${{ fromJSON(inputs.mac_files_for && '["mac"]' || '["win", "mac"]') }}
+    runs-on: ${{ matrix.target == 'win' && 'windows-latest' || inputs.mac_runner || 'macos-latest' }}
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.mac_files_for }} # empty: the commit this run is for
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -80,7 +86,7 @@ jobs:
       - if: runner.os == 'macOS'
         run: npm install --no-save --force sherpa-onnx-darwin-x64@1.13.8 sherpa-onnx-darwin-arm64@1.13.8
       - run: npm test
-      - run: npm run ${{ matrix.script }} -- --publish never
+      - run: npm run build:${{ matrix.target }} -- --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       - uses: actions/upload-artifact@v4
@@ -95,12 +101,13 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Add the files to the release
-        if: needs.prepare.result == 'success'
+        if: needs.prepare.result == 'success' || inputs.mac_files_for
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.prepare.outputs.tag }}
-        run: gh release upload "$TAG" ${{ matrix.files }} --clobber
+          TAG: ${{ inputs.mac_files_for || needs.prepare.outputs.tag }}
+          FILES: ${{ matrix.target == 'win' && 'dist/*.exe dist/*.exe.blockmap dist/latest.yml' || 'dist/*.dmg dist/*.zip' }}
+        run: gh release upload "$TAG" $FILES --clobber
       - name: Publish the release
         if: needs.prepare.result == 'success' && runner.os == 'Windows'
         shell: bash
