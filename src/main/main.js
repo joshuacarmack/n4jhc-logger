@@ -10,8 +10,9 @@ const { LogStore, ValidationError } = require('../core/log-store');
 const { buildStats } = require('../core/stats');
 const { toAdif } = require('../core/adif');
 const { toCabrillo } = require('../core/cabrillo');
-const { rulesFor, DEFAULT_YEAR, EVENT_CHOICES, eventIdFor } = require('../core/rules');
-const { BANDS, MODES } = require('../core/bands');
+const { rulesFor, DEFAULT_YEAR, EVENT_CHOICES, GENERAL_ID, isGeneral, isPublic, specialEventId, eventIdFor } = require('../core/rules');
+const { STATE_GROUPS } = require('../core/states');
+const { MODES, bandsFor } = require('../core/bands');
 const { DIVISIONS, SHAPE_SECTIONS, suggestSections } = require('../core/sections');
 const { BAND_PLAN, COMMON, LICENSE_NAMES, checkFrequency } = require('../core/bandplan');
 const { normalizeCall, looksLikeCall } = require('../core/callsign');
@@ -19,7 +20,7 @@ const crypto = require('node:crypto');
 const { SyncNode, keyId } = require('../net/sync-node');
 const { Uploader } = require('../net/uploader');
 const { IcomRig, listPorts } = require('../rig/icom');
-const { DEFAULT_MACROS, fillMacro } = require('../rig/macros');
+const { DEFAULT_MACROS, GENERAL_MACROS, fillMacro } = require('../rig/macros');
 const { Synthesizer, spokenText } = require('../rig/speech');
 const { NeuralVoices } = require('../rig/neural-voices');
 const { loggerMode, cwTimeline } = require('../rig/civ');
@@ -69,8 +70,34 @@ function shared(name, fallback) {
   return store.getShared(name, store.getMeta(name, fallback));
 }
 
-function event() {
+// The event settings as stored. For a general or special event log they say only
+// which one is on; its name and callsign are kept under special:<id>, so using a
+// special event call never touches the club's Field Day call.
+function storedEvent() {
   return { ...DEFAULT_EVENT, ...shared('event', {}) };
+}
+
+function specialEvent(id) {
+  return { name: '', call: '', section: '', ...shared(`special:${id}`, {}) };
+}
+
+function event() {
+  const ev = storedEvent();
+  if (!isGeneral(ev)) return ev;
+  const sp = specialEvent(eventIdFor(ev));
+  return { ...ev, name: sp.name || rulesFor(ev).name, call: sp.call || ev.call, section: sp.section || ev.section, class: '', gotaCall: '' };
+}
+
+// What Setup offers: the contests, the everyday log, then special events, newest first.
+function eventChoices() {
+  const counts = store.eventCounts();
+  const specials = Object.entries(store.sharedWithPrefix('special:')).filter(([id]) => id !== GENERAL_ID)
+    .sort((a, b) => (b[1].created || 0) - (a[1].created || 0));
+  return [
+    ...EVENT_CHOICES.map((c) => { const id = eventIdFor(c); return { id, contest: c.contest, year: c.year, label: c.label, qsos: (counts[id] || 0) + (id === 'FD2026' ? counts.FD || 0 : 0) }; }),
+    { id: GENERAL_ID, contest: 'GENERAL', special: GENERAL_ID, label: specialEvent(GENERAL_ID).name || rulesFor({ contest: 'GENERAL' }).name, qsos: counts[GENERAL_ID] || 0 },
+    ...specials.map(([id, sp]) => ({ id, contest: 'GENERAL', special: id, label: `${sp.name} (${sp.call})`, qsos: counts[id] || 0 })),
+  ];
 }
 
 function network() {
@@ -102,9 +129,17 @@ function voiceView() {
   };
 }
 
+function defaultMacros() {
+  return isGeneral(storedEvent()) ? GENERAL_MACROS : DEFAULT_MACROS;
+}
+
+function macrosKey() {
+  return isGeneral(storedEvent()) ? 'macros_general' : 'macros';
+}
+
 function macros() {
-  const saved = shared('macros', null);
-  return DEFAULT_MACROS.map((d, i) => ({ ...d, ...(saved && saved[i] ? saved[i] : {}) }));
+  const saved = shared(macrosKey(), null);
+  return defaultMacros().map((d, i) => ({ ...d, ...(saved && saved[i] ? saved[i] : {}) }));
 }
 
 function controlToken() {
@@ -118,7 +153,10 @@ function dashboard() {
 }
 
 function station() {
-  return { ...DEFAULT_STATION, ...store.getMeta('station', {}) };
+  const st = { ...DEFAULT_STATION, ...store.getMeta('station', {}) };
+  // Left on 60, 30, 17 or 12 m by a general log, then switched to a contest.
+  if (!bandsFor(isGeneral(storedEvent())).some((b) => b.id === st.band)) st.band = DEFAULT_STATION.band;
+  return st;
 }
 
 function bonusNotes() {
@@ -132,6 +170,23 @@ function claims() {
 // Operators known to this event: call, name and license class (E, A, G or T).
 function operators() {
   return shared('operators', []);
+}
+
+function cleanEventName(text) {
+  const name = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  if (!name) throw new Error('Give the event a name');
+  return name;
+}
+
+function cleanEventCall(text) {
+  const call = normalizeCall(text);
+  if (!looksLikeCall(call)) throw new Error('The event callsign looks wrong');
+  return call;
+}
+
+// "field-day" or "race-day-2027", for export file names.
+function fileSlug(ev) {
+  return isGeneral(ev) ? ev.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'log' : 'field-day';
 }
 
 // ---- settings password ---------------------------------------------------
@@ -167,7 +222,7 @@ function backupDir() {
 function eventContext() {
   const ev = event();
   const rules = rulesFor(ev);
-  return { id: eventIdFor(ev), classLetters: rules.classLetters, classHelp: rules.classHelp, extraSections: rules.extraSections };
+  return { id: eventIdFor(ev), general: isGeneral(ev), classLetters: rules.classLetters, classHelp: rules.classHelp, extraSections: rules.extraSections };
 }
 
 // ---- update notices ----------------------------------------------------
@@ -260,7 +315,7 @@ function state() {
     bonusNotes: bonusNotes(),
     bonusChecklist: bonusChecklist(ev, claims(), bonusNotes(), stats.score),
     eventId: eventIdFor(ev),
-    eventCounts: store.eventCounts(),
+    eventChoices: eventChoices(),
     backupDir: backupDir(),
     lastBackup: store.getMeta('last_backup', null),
     parked: store.listParked(),
@@ -285,7 +340,7 @@ function staticData() {
   const bonuses = rules.scoring === 'objectives'
     ? rules.objectives.map((o) => ({ id: o.id, label: o.label, points: o.om, om: o.om, derived: Boolean(o.derived), classes: rules.classLetters }))
     : rules.bonuses;
-  return { eventId: eventIdFor(ev), contest: rules.contest, contestName: rules.name, scoring: rules.scoring, classHelp: rules.classHelp, categories: rules.categories || null, bannedModes: rules.bannedModes, pointsByModeGroup: rules.pointsByModeGroup, gotaBonusPerQso: rules.gotaBonusPerQso, eventChoices: EVENT_CHOICES, bands: BANDS, modes: MODES, divisions: DIVISIONS, shapeSections: SHAPE_SECTIONS, power: rules.power, bonuses, bandPlan: BAND_PLAN, common: COMMON, licenseNames: LICENSE_NAMES, defaultMacros: DEFAULT_MACROS };
+  return { eventId: eventIdFor(ev), contest: rules.contest, contestName: rules.name, scoring: rules.scoring, classHelp: rules.classHelp, categories: rules.categories || null, bannedModes: rules.bannedModes, pointsByModeGroup: rules.pointsByModeGroup, gotaBonusPerQso: rules.gotaBonusPerQso, general: isGeneral(ev), stateGroups: STATE_GROUPS, bands: bandsFor(isGeneral(ev)), modes: MODES, divisions: DIVISIONS, shapeSections: SHAPE_SECTIONS, power: rules.power, bonuses, bandPlan: BAND_PLAN, common: COMMON, licenseNames: LICENSE_NAMES, defaultMacros: defaultMacros() };
 }
 
 // Wrap a handler so validation errors reach the UI as data, not exceptions.
@@ -312,8 +367,10 @@ function runBackup() {
   try {
     const st = station();
     const name = (st.name || store.stationId.slice(0, 8)).replace(/[^A-Za-z0-9_-]+/g, '-');
-    const file = path.join(backupDir(), `n4jhc-backup-${name}.adi`);
-    writeAtomic(file, toAdif(store.allQsos(), event()));
+    const ev = event();
+    // Each special event keeps its own backup file.
+    const file = path.join(backupDir(), `n4jhc-backup-${name}${isGeneral(ev) ? `-${eventIdFor(ev)}` : ''}.adi`);
+    writeAtomic(file, toAdif(store.allQsos(), ev));
     store.setMeta('last_backup', { at: Date.now(), file });
   } catch (err) {
     store.setMeta('last_backup', { at: Date.now(), error: err.message });
@@ -399,7 +456,7 @@ function localStatus() {
     clock: now,
     vector: store.syncVector(),
     station: { name: st.name, role: st.role, operator: st.operator, band: st.band, mode: st.mode },
-    event: { call: ev.call, class: ev.class, section: ev.section, contest: ev.contest, year: ev.year, id: eventIdFor(ev) },
+    event: { call: ev.call, class: ev.class, section: ev.section, contest: ev.contest, year: ev.year, id: eventIdFor(ev), name: isGeneral(ev) ? ev.name : '' },
     app: {
       version: app.getVersion(), electron: process.versions.electron, node: process.versions.node, chrome: process.versions.chrome,
       platform: process.platform, arch: process.arch, osRelease: os.release(), osVersion: typeof os.version === 'function' ? os.version() : '',
@@ -464,7 +521,7 @@ async function applyAdminServer() {
 // the admin dashboard need the settings unlocked. localStatus() asks for full.
 function networkState({ full = authStatus().unlocked } = {}) {
   const net = network();
-  const dash = dashboard();
+  const dash = isPublic(event()) ? dashboard() : { ...dashboard(), secret: '' };
   const me = station();
   const peers = sync ? sync.peerList() : [];
   const warnings = [];
@@ -475,7 +532,7 @@ function networkState({ full = authStatus().unlocked } = {}) {
       warnings.push({ kind: 'clock', text: `${p.name || p.address}'s clock is ${Math.round(Math.abs(p.clockSkewMs) / 1000)} s ${p.clockSkewMs > 0 ? 'ahead of' : 'behind'} this station` });
     }
     if (p.band === me.band && modeGroup(p.mode) === modeGroup(me.mode) && p.role !== 'gota' && me.role !== 'gota') {
-      warnings.push({ kind: 'band', text: `${p.name || p.address} (${p.operator || 'no operator'}) is also on ${me.band} ${modeGroup(me.mode)}. Only one signal per band and mode is allowed.` });
+      warnings.push({ kind: 'band', text: `${p.name || p.address} (${p.operator || 'no operator'}) is also on ${me.band} ${modeGroup(me.mode)}.${isGeneral(event()) ? '' : ' Only one signal per band and mode is allowed.'}` });
     }
   }
   if (!full) {
@@ -499,7 +556,8 @@ function networkState({ full = authStatus().unlocked } = {}) {
     peers,
     warnings,
     dashboardUrl: dash.url,
-    dashboardSecretSet: Boolean(dash.secret),
+    dashboardSecretSet: Boolean(dashboard().secret),
+    dashboardSkipped: !isPublic(event()),
     upload: uploader ? uploader.status : null,
     admin: { enabled: net.adminEnabled !== false, port: adminServer ? adminServer.port : null, error: adminError, urls: adminUrls() },
   };
@@ -535,7 +593,7 @@ function onRigState(st) {
   if (cfg.follow && st.freqHz && (st.freqHz !== prev.freqHz || st.mode !== prev.mode)) {
     // Follow the radio: band from its frequency, mode from its mode.
     const me = station();
-    const band = bandForFreq(st.freqHz / 1000) || me.band;
+    const band = bandForFreq(st.freqHz / 1000, { general: isGeneral(event()) }) || me.band;
     const mode = loggerMode(st.mode, me.mode);
     if (band !== me.band || mode !== me.mode) { store.setMeta('station', { ...me, band, mode }); notifyRenderer(); }
   }
@@ -588,7 +646,7 @@ function wsjtxView() {
     listening: st.listening, error: st.error, heard: Boolean(heard), lastHeard: st.lastHeard || 0, app: st.app || '', version: st.version || '',
     dialKhz: status ? status.dialKhz : null, mode: status ? status.mode : null,
     specialOp: status && status.specialOp != null ? SPECIAL_OPS[status.specialOp] || String(status.specialOp) : null,
-    fieldDayMode: status ? status.specialOp === FIELD_DAY_OP : null,
+    fieldDayMode: status && !isGeneral(event()) ? status.specialOp === FIELD_DAY_OP : null,
     eventBansWsjt: ['FT8', 'FT4'].every((m) => banned.includes(m)),
     contestName: rules.name,
     log: wsjtxLog,
@@ -604,7 +662,7 @@ function onWsjtxQso(q) {
   const rules = rulesFor(event());
   let res;
   try {
-    res = logWsjtxQso(store, q, { station: station(), bannedModes: rules.bannedModes || [], contestName: rules.name });
+    res = logWsjtxQso(store, q, { station: station(), bannedModes: rules.bannedModes || [], contestName: rules.name, general: rules.scoring === 'none' });
   } catch (err) {
     res = { logged: false, kind: 'bad', text: `WSJT-X: ${q.call || 'a QSO'} was not logged: ${err.message}` };
   }
@@ -618,7 +676,7 @@ function onWsjtxStatus(s) {
   // The radio's own CI-V link wins when it is connected and following.
   if (!cfg.follow || !s.dialKhz || (rigState.connected && rigConfig().follow)) return;
   const me = station();
-  const band = bandForFreq(s.dialKhz) || me.band;
+  const band = bandForFreq(s.dialKhz, { general: isGeneral(event()) }) || me.band;
   const mode = MODES.some((m) => m.id === s.mode) ? s.mode : me.mode;
   if (band !== me.band || mode !== me.mode) { store.setMeta('station', { ...me, band, mode }); notifyRenderer(); }
 }
@@ -898,8 +956,8 @@ function registerIpc() {
   });
   handle('macros:set', (list) => {
     requireUnlocked();
-    const clean = DEFAULT_MACROS.map((d, i) => ({ key: d.key, label: String(list[i]?.label ?? d.label).slice(0, 12), cw: String(list[i]?.cw ?? d.cw).slice(0, 120), voice: String(list[i]?.voice ?? d.voice).slice(0, 30), say: String(list[i]?.say ?? d.say).slice(0, 160) }));
-    store.setShared('macros', clean);
+    const clean = defaultMacros().map((d, i) => ({ key: d.key, label: String(list[i]?.label ?? d.label).slice(0, 12), cw: String(list[i]?.cw ?? d.cw).slice(0, 120), voice: String(list[i]?.voice ?? d.voice).slice(0, 30), say: String(list[i]?.say ?? d.say).slice(0, 160) }));
+    store.setShared(macrosKey(), clean);
     changed();
     return clean;
   });
@@ -917,9 +975,37 @@ function registerIpc() {
   handle('park:add', (call) => store.park(call));
   handle('park:take', (slot) => store.unpark(slot));
 
+  // Start a special event's log and switch every station to it.
+  handle('event:create', ({ name, call } = {}) => {
+    requireUnlocked();
+    const rec = { name: cleanEventName(name), call: cleanEventCall(call), section: '', created: Date.now() };
+    const id = specialEventId(rec.name, crypto.randomBytes(3).toString('hex'));
+    store.setShared(`special:${id}`, rec);
+    store.setShared('event', { ...storedEvent(), contest: 'GENERAL', special: id });
+    changed();
+    return event();
+  });
   handle('settings:event', (patch) => {
     requireUnlocked();
-    const next = { ...event(), ...patch };
+    const cur = storedEvent();
+    if (patch.contest === 'GENERAL') {
+      const special = patch.special || GENERAL_ID;
+      if (special !== GENERAL_ID && !shared(`special:${special}`, null)) throw new Error('That special event is not on this station yet');
+      store.setShared('event', { ...cur, contest: 'GENERAL', special });
+      changed();
+      return event();
+    }
+    if (patch.contest === undefined && isGeneral(cur)) {
+      const next = { ...specialEvent(eventIdFor(cur)) };
+      if (patch.name !== undefined) next.name = cleanEventName(patch.name);
+      if (patch.call !== undefined) next.call = cleanEventCall(patch.call);
+      if (patch.section !== undefined) next.section = String(patch.section).trim().toUpperCase().slice(0, 10);
+      store.setShared(`special:${eventIdFor(cur)}`, next);
+      changed();
+      return event();
+    }
+    const next = { ...cur, ...patch };
+    delete next.special;
     if (patch.contest !== undefined || patch.year !== undefined) {
       next.year = Number(next.year) || DEFAULT_YEAR;
       const rules = rulesFor(next);
@@ -975,7 +1061,7 @@ function registerIpc() {
   });
   handle('freq:check', (khz, band, modeGroup) => {
     const op = operators().find((o) => o.call === station().operator);
-    return checkFrequency(khz, { band, modeGroup, license: op ? op.license : undefined });
+    return checkFrequency(khz, { general: isGeneral(event()), band, modeGroup, license: op ? op.license : undefined });
   });
   // Bonus claims and proof notes change the claimed score, so they need the
   // settings password like the rest of the event setup.
@@ -1052,13 +1138,14 @@ function registerIpc() {
 
   handle('export:adif', async () => {
     const ev = event();
-    const r = await dialog.showSaveDialog(win, { defaultPath: `${ev.call || 'log'}-field-day.adi`, filters: [{ name: 'ADIF', extensions: ['adi'] }] });
+    const r = await dialog.showSaveDialog(win, { defaultPath: `${(ev.call || 'log').replace(/\//g, '-')}-${fileSlug(ev)}.adi`, filters: [{ name: 'ADIF', extensions: ['adi'] }] });
     if (r.canceled || !r.filePath) return null;
     writeAtomic(r.filePath, toAdif(store.allQsos(), ev, { version: app.getVersion() }));
     return r.filePath;
   });
   handle('export:cabrillo', async () => {
     const ev = event();
+    if (isGeneral(ev)) throw new Error('Cabrillo is for contests. Export ADIF for this log.');
     const r = await dialog.showSaveDialog(win, { defaultPath: `${ev.call || 'log'}-field-day.log`, filters: [{ name: 'Cabrillo', extensions: ['log', 'cbr'] }] });
     if (r.canceled || !r.filePath) return null;
     writeAtomic(r.filePath, toCabrillo(store.allQsos(), ev, claims(), { createdBy: `N4JHC Logger ${app.getVersion()}` }));

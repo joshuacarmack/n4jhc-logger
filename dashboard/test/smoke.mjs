@@ -79,6 +79,17 @@ assert.equal(w.score, 2 * 4, 'WFD score = points x (om + 1)');
 assert.equal(w.objectiveLines.length, 3);
 assert.deepEqual(w.sectionsWorked, ['MX'], 'MX accepted');
 assert.equal((await fetch(URL_ + '/geo/mexico.geojson')).status, 200, 'Mexico shape served');
+// Special event: states instead of sections, no score
+const SEV = 'SE-' + EV;
+await ingest([{ op: 'event', event: { id: SEV, contest: 'GENERAL', contest_name: 'Race Day', call: 'W4T', power_mult: 1, bonus: 0 } },
+              ...['TN', 'TN', 'France', ''].map((section, i) => ({ op: 'upsert', qso: { ...qso(`${EV}-s${i}`, 1).qso, event: SEV, section, points: 0, class: '' } }))]);
+const se = await (await fetch(`${URL_}/api/stats?event=${SEV}`)).json();
+assert.equal(se.contest, 'GENERAL');
+assert.equal(se.contestName, 'Race Day');
+assert.equal(se.total, 4);
+assert.equal(se.score, null, 'no score');
+assert.deepEqual(se.sectionsWorked, []);
+assert.deepEqual(se.states, [{ state: 'France', count: 1 }, { state: 'TN', count: 2 }]);
 // put the current event back so later runs start clean
 await ingest([{ op: 'event', event: { id: EV, call: 'W4TRC', power_mult: 2, bonus: 100 } }]);
 

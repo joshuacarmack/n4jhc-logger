@@ -11,18 +11,19 @@ const WSJTX_MODES = new Set(['FT8', 'FT4']);
 const SAME_QSO_MS = 2 * 60 * 1000;
 
 // q: from wsjtx.qsoFromLogged / qsoFromAdif.
-// opts: { station, bannedModes, contestName }
+// opts: { station, bannedModes, contestName, general }. general: a special event or
+// everyday log, which takes signal reports and grid instead of a contest exchange.
 // Returns { logged: bool, qso?, text, kind: 'good' | 'warn' | 'bad' }.
-function logWsjtxQso(store, q, { station = {}, bannedModes = [], contestName = 'this event' } = {}) {
+function logWsjtxQso(store, q, { station = {}, bannedModes = [], contestName = 'this event', general = false } = {}) {
   const who = q.call || 'a station';
   if (!WSJTX_MODES.has(q.mode) || !getMode(q.mode)) {
     return { logged: false, kind: 'bad', text: `WSJT-X: ${who} in ${q.mode || 'an unknown mode'} was not logged. The logger takes FT8 and FT4 from WSJT-X; log other modes by hand.` };
   }
-  const band = q.freqKhz ? bandForFreq(q.freqKhz) : null;
+  const band = q.freqKhz ? bandForFreq(q.freqKhz, { general }) : null;
   if (!band) {
-    return { logged: false, kind: 'bad', text: `WSJT-X: ${who} was not logged: ${q.freqKhz ? `${q.freqKhz.toFixed(1)} kHz is not in a Field Day band` : 'no frequency came with it'}.` };
+    return { logged: false, kind: 'bad', text: `WSJT-X: ${who} was not logged: ${q.freqKhz ? `${q.freqKhz.toFixed(1)} kHz is not in ${general ? 'an amateur' : 'a Field Day'} band` : 'no frequency came with it'}.` };
   }
-  if (!q.class || !q.section) {
+  if (!general && (!q.class || !q.section)) {
     return { logged: false, kind: 'bad', text: `WSJT-X: ${who} was not logged: no Field Day exchange. In WSJT-X, turn on Settings › Advanced › Special operating activity › ARRL Field Day, then log ${who} by hand.` };
   }
   // The same contact twice (both WSJT-X messages, a resend, or a restart).
@@ -36,13 +37,14 @@ function logWsjtxQso(store, q, { station = {}, bannedModes = [], contestName = '
   try {
     qso = store.logQso({
       call: q.call, class: q.class, section: q.section, band, mode: q.mode,
+      rst_sent: q.rstSent, rst_rcvd: q.rstRcvd, name: q.name, grid: q.grid, notes: q.comments,
       freq_khz: q.freqKhz ? Math.round(q.freqKhz * 10) / 10 : null,
       ts_epoch: ts,
       // The operator signed in at this station; WSJT-X's own operator field if nobody is.
       operator: station.operator || q.operator || '',
     }, station);
   } catch (err) {
-    if (err instanceof ValidationError) return { logged: false, kind: 'bad', text: `WSJT-X: ${who} ${q.class} ${q.section} was not logged: ${err.message.toLowerCase()}. Log it by hand.` };
+    if (err instanceof ValidationError) return { logged: false, kind: 'bad', text: `WSJT-X: ${[who, q.class, q.section].filter(Boolean).join(' ')} was not logged: ${err.message.toLowerCase()}. Log it by hand.` };
     throw err;
   }
   store.clearParkedCall(qso.call);
@@ -52,7 +54,7 @@ function logWsjtxQso(store, q, { station = {}, bannedModes = [], contestName = '
   if (banned) notes.push(`${qso.mode} is not allowed in ${contestName}: 0 points`);
   return {
     logged: true, qso, kind: dupe || banned ? 'warn' : 'good',
-    text: `WSJT-X logged ${qso.call} ${qso.class} ${qso.section} on ${qso.band} ${qso.mode}${notes.length ? ` (${notes.join('; ')})` : ''}`,
+    text: `WSJT-X logged ${[qso.call, qso.class, qso.section, qso.grid].filter(Boolean).join(' ')} on ${qso.band} ${qso.mode}${notes.length ? ` (${notes.join('; ')})` : ''}`,
   };
 }
 

@@ -393,3 +393,17 @@ table.peers th, table.bandplan th { font-size: 11px; font-weight: 800; text-tran
 .warnbox, .lock, .lock-inline, .lockbar { border-radius: var(--radius); }
 .k-btn { border-radius: var(--radius); box-shadow: var(--shadow); }
 .chip { border-width: var(--border-w); border-color: var(--line-soft); font-weight: 600; }
+
+/* General and special event logging: its own exchange fields and States tab */
+body.general .contest-only, body:not(.general) .general-only { display: none !important; }
+.entry-row .f-rst input { width: 78px; }
+.entry-row .f-name input { width: 170px; }
+.entry-row .f-qth input { width: 200px; }
+.entry-row .f-state input { width: 130px; }
+.entry-row .f-notes { flex: 1; }
+.entry-row .f-notes input { width: 100%; min-width: 180px; }
+.entry-row .f-name input, .entry-row .f-qth input, .entry-row .f-notes input { text-transform: none; font-family: inherit; font-size: 19px; }
+.form-grid input.as-typed { text-transform: none; }
+.sections-grid.states { grid-template-columns: 1fr; }
+.sec i { font-style: normal; font-weight: 400; margin-left: 4px; }
+table.log td.when { white-space: nowrap; }

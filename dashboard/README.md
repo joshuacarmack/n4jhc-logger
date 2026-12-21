@@ -64,6 +64,17 @@ unchanged. When `contest` is WFD the page labels the multiplier "Objectives", li
 instead of bonus lines, hides GOTA, and adds Mexico (MX) to the sections grid and map
 (`assets/geo/mexico.geojson`, from world-atlas / Natural Earth).
 
+## Special events
+
+The logger uploads a special event as event `SE-<NAME>-<TAIL>` with `contest: "GENERAL"` and the event's
+name in `contest_name`. Each QSO's `section` carries the state or province code, or a country as typed.
+`/api/stats` then returns `states: [{state, count}]`, an empty `sectionsWorked` and a null `score`, and the
+page shows states instead of sections and no score, points or bonuses. No migration is needed. Names, cities
+and notes are never uploaded, and the logger's everyday General log is not uploaded at all.
+
+**Deploy the Worker before using a special event** with the dashboard set up: an older Worker shows it as a
+Field Day board.
+
 ## Page
 
 Score card: QSO points × power multiplier, bonus lines (from the logger's `event.bonus_lines`),

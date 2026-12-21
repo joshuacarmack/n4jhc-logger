@@ -29,6 +29,26 @@ const F = {
   call: $('fCall'), cls: $('fClass'), section: $('fSection'),
   band: $('fBand'), mode: $('fMode'), freq: $('fFreq'),
 };
+// The exchange boxes of general and special event logs, by QSO field.
+const G = { rst_sent: $('fRstSent'), rst_rcvd: $('fRstRcvd'), name: $('fName'), qth: $('fQth'), state: $('fState'), notes: $('fNotes') };
+
+// 59 in phone, 599 in CW and RTTY. FT8 and FT4 reports are in dB, so no guess there.
+function usualRst(modeId) {
+  return modeGroup(modeId) === 'PH' ? '59' : ['FT8', 'FT4'].includes(modeId) ? '' : '599';
+}
+
+function clearExchange() {
+  F.cls.value = ''; F.section.value = '';
+  for (const el of Object.values(G)) el.value = '';
+  fillRst();
+}
+
+// Put the usual report in both boxes, unless the operator typed another one.
+function fillRst() {
+  if (S.editing) return;
+  S.rstMode = F.mode.value;
+  for (const el of [G.rst_sent, G.rst_rcvd]) if (['', '59', '599'].includes(el.value)) el.value = usualRst(F.mode.value);
+}
 
 function modeGroup(modeId) {
   const m = S.static.modes.find((x) => x.id === modeId);
@@ -66,14 +86,15 @@ function utc(iso) {
 function renderHeader() {
   const { event, station, stats } = S.state;
   const wfd = S.static.scoring === 'objectives';
-  $('eventSummary').textContent = `${event.call || '—'} ${event.class} ${event.section}` + (!wfd && event.gotaCall ? ` · GOTA ${event.gotaCall}` : '');
-  $('eventSummary').title = `${S.static.contestName} ${event.year}`;
+  const general = S.static.general;
+  $('eventSummary').textContent = general ? `${event.call || '—'} · ${event.name}` : `${event.call || '—'} ${event.class} ${event.section}` + (!wfd && event.gotaCall ? ` · GOTA ${event.gotaCall}` : '');
+  $('eventSummary').title = general ? event.name : `${S.static.contestName} ${event.year}`;
   const role = station.role === 'gota' ? 'GOTA' : station.role === 'vhf' ? 'Free VHF' : 'Main';
-  $('stationSummary').textContent = `${wfd ? `WFD ${event.year} · ` : ''}${station.name || 'Unnamed station'} · ${wfd && station.role === 'gota' ? 'Main' : role}`;
+  $('stationSummary').textContent = general ? (station.name || 'Unnamed station') : `${wfd ? `WFD ${event.year} · ` : ''}${station.name || 'Unnamed station'} · ${wfd && station.role === 'gota' ? 'Main' : role}`;
   renderOperator();
   const sc = stats.score;
   $('scoreSummary').innerHTML = `<div class="stat"><span>QSOs</span><b>${sc.qsos}</b></div>`
-    + `<div class="stat"><span>Score</span><b>${sc.total}</b></div>`
+    + (general ? `<div class="stat"><span>States</span><b>${workedStates()}</b></div>` : `<div class="stat"><span>Score</span><b>${sc.total}</b></div>`)
     + `<div class="stat" title="QSOs in the last 10 minutes x 6, and in the last 60 minutes"><span>Rate /h</span><b>${stats.rate.perHourFrom10}</b><i>${stats.rate.last60} last hr</i></div>`;
 }
 
@@ -90,6 +111,18 @@ function renderLog() {
   S.logRows = rows;
   $('logFindCount').textContent = S.logFind ? `${rows.length}${rows.length === 300 ? '+' : ''} found` : '';
   $('logCount').textContent = `(${S.state.stats.score.qsos} QSOs${S.state.stats.score.dupes ? `, ${S.state.stats.score.dupes} dupes` : ''})`;
+  const general = S.static.general;
+  $('logHead').innerHTML = `<tr><th>UTC</th><th>Call</th>${general ? '<th>Name</th><th>State</th>' : '<th>Cl</th><th>Sec</th>'}<th>Band</th><th>Mode</th><th>Op</th><th></th></tr>`;
+  if (general) {
+    // Special events run for days, so the date shows too.
+    $('logBody').innerHTML = rows.map((q) => `
+    <tr data-id="${esc(q.id)}" title="${esc([q.rst_sent && `Sent ${q.rst_sent}`, q.rst_rcvd && `rcvd ${q.rst_rcvd}`, q.qth, q.grid, q.notes].filter(Boolean).join(' · '))}">
+      <td class="when"><span class="muted">${esc(q.ts.slice(5, 10))}</span> ${utc(q.ts)}</td><td>${esc(q.call)}</td><td>${esc(q.name)}</td><td>${esc(q.state)}</td>
+      <td>${esc(q.band)}</td><td>${esc(q.mode)}</td><td>${esc(q.operator)}</td>
+      <td><button class="del" data-del="${esc(q.id)}" title="Delete">✕</button></td>
+    </tr>`).join('');
+    return;
+  }
   $('logBody').innerHTML = rows.map((q) => `
     <tr data-id="${esc(q.id)}" class="${q.dupe ? 'dupe' : ''}" title="${q.dupe ? 'Dupe: scores zero' : ''}">
       <td>${utc(q.ts)}</td><td>${esc(q.call)}</td><td>${esc(q.class)}</td><td>${esc(q.section)}</td>
@@ -110,6 +143,27 @@ function renderSections(flash = new Set()) {
     return `<div class="division"><h4>${esc(d.name)}</h4><div class="secs">${secs.map(([code, name]) =>
       `<span class="sec ${worked.has(code) ? 'worked' : ''} ${flash.has(code) ? 'flash' : ''}" title="${esc(name)}${S.state.stats.sectionCounts[code] ? ` · ${S.state.stats.sectionCounts[code]} QSOs` : ''}">${code}</span>`).join('')}</div></div>`;
   }).join('');
+}
+
+function stateCodes() {
+  return S.static.stateGroups.flatMap((g) => g.states.map(([code]) => code));
+}
+
+function workedStates() {
+  return stateCodes().filter((c) => S.state.stats.states[c]).length;
+}
+
+// General logging: states and provinces worked, and whatever else was typed (countries).
+function renderStates() {
+  if (!S.static.general) return;
+  const counts = S.state.stats.states;
+  const codes = new Set(stateCodes());
+  const others = Object.keys(counts).filter((k) => !codes.has(k)).sort();
+  $('statesCount').textContent = `${workedStates()} of ${codes.size} states and provinces worked${others.length ? `, ${others.length} other` : ''}`;
+  const box = (code, name) => `<span class="sec ${counts[code] ? 'worked' : ''}" title="${esc(name)}">${esc(code)}${counts[code] ? `<i>${counts[code]}</i>` : ''}</span>`;
+  const groups = S.static.stateGroups.map((g) => [g.name, g.states]);
+  if (others.length) groups.push(['Everywhere else', others.map((k) => [k, k])]);
+  $('statesGrid').innerHTML = groups.map(([name, list]) => `<div class="division"><h4>${esc(name)}</h4><div class="secs">${list.map(([c, n]) => box(c, n)).join('')}</div></div>`).join('');
 }
 
 function renderMatrix() {
@@ -134,6 +188,16 @@ function renderScore() {
   const sc = S.state.stats.score;
   const pts = S.static.pointsByModeGroup;
   const wfd = S.static.scoring === 'objectives';
+  if (S.static.general) {
+    $('scoreDetail').innerHTML = `<table>
+    <tr><td>Phone QSOs</td><td>${sc.byModeGroup.PH}</td></tr>
+    <tr><td>CW QSOs</td><td>${sc.byModeGroup.CW}</td></tr>
+    <tr><td>Digital QSOs</td><td>${sc.byModeGroup.DG}</td></tr>
+    <tr class="total"><td>QSOs</td><td>${sc.qsos}</td></tr>
+    <tr><td>States and provinces</td><td>${workedStates()}</td></tr>
+  </table>`;
+    return;
+  }
   if (wfd) {
     $('scoreDetail').innerHTML = `<table>
     <tr><td>Phone QSOs</td><td>${sc.byModeGroup.PH}</td><td>× ${pts.PH}</td></tr>
@@ -215,9 +279,12 @@ function showSetupPage(name) {
 function renderSetup() {
   const { event, station } = S.state;
   const set = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v ?? ''; };
-  if (document.activeElement !== $('sEventType')) $('sEventType').value = `${event.contest || 'ARRL-FD'}:${event.year}`;
-  const counts = S.state.eventCounts || {};
-  $('eventCounts').textContent = S.static.eventChoices.map((c) => { const id = (c.contest === 'WFD' ? 'WFD' : 'FD') + c.year; const n = (counts[id] || 0) + (id === 'FD2026' ? (counts.FD || 0) : 0); return n ? `${c.label.replace(/ \(.*\)/, '')}: ${n} QSOs` : ''; }).filter(Boolean).join(' · ');
+  if (document.activeElement !== $('sEventType')) {
+    $('sEventType').innerHTML = S.state.eventChoices.map((c) => `<option value="${esc(c.id)}">${esc(c.label)}</option>`).join('');
+    $('sEventType').value = S.state.eventId;
+  }
+  $('eventCounts').textContent = S.state.eventChoices.filter((c) => c.qsos).map((c) => `${c.label.replace(/ \([^()]*\)$/, '')}: ${c.qsos} QSOs`).join(' · ');
+  if (S.static.general) set('sEventName', event.name);
   set('sCall', event.call); set('sGota', event.gotaCall); set('sClass', event.class);
   set('sSection', event.section); set('sPower', event.power); set('sClub', event.club);
   set('sStationName', station.name); set('sRole', station.role);
@@ -234,7 +301,7 @@ function renderSetup() {
   document.querySelectorAll('#setupNav [data-spage]').forEach((b) => b.classList.toggle('locked', locked && Boolean(document.querySelector(`.spage[data-page="${b.dataset.spage}"][data-locked]`))));
   $('navLockedHead').textContent = locked ? '🔒 Needs the password' : auth.hasPassword ? '🔓 Needs the password' : 'Event and shared';
   const flags = {
-    event: !event.call || !event.class || !event.section ? 'Missing call, class or section' : '',
+    event: S.static.general ? '' : !event.call || !event.class || !event.section ? 'Missing call, class or section' : '',
     operators: S.state.operators.length ? '' : 'No operators yet',
     network: S.state.network && !S.state.network.keySet ? 'No event key' : '',
     password: auth.hasPassword ? '' : 'No password set',
@@ -407,6 +474,7 @@ function renderNetwork() {
   const n = S.state.network;
   const online = n.peers.filter((p) => p.online).length;
   const up = n.upload || {};
+  $('dashSkipped').classList.toggle('hidden', !n.dashboardSkipped);
   const dash = up.state === 'ok' ? 'Dash ✓' : up.state === 'error' ? 'Dash ✗' : 'Dash off';
   const badge = $('netBadge');
   badge.textContent = !n.keySet ? 'LAN: no event key' : `LAN ${online}/${n.peers.length} · ${dash}`;
@@ -436,7 +504,9 @@ function renderNetwork() {
     return;
   }
   $('netSelf').textContent = `This station listens on port ${n.port ?? '—'}${n.keyId ? ` · event key id ${n.keyId}` : ''}. Logging never waits for the network.`;
-  const lines = !n.dashboardUrl || !n.dashboardSecretSet
+  const lines = n.dashboardSkipped
+    ? ['Off for the general log. The public dashboard keeps showing the last event.']
+    : !n.dashboardUrl || !n.dashboardSecretSet
     ? ['Dashboard uploads are off: set the Worker URL and ingest secret in Setup › Public dashboard.']
     : [
       `Status: ${up.state === 'ok' ? 'connected' : up.state === 'error' ? 'not reaching the dashboard' : 'waiting'}`,
@@ -507,10 +577,10 @@ function renderOperators() {
   const onNow = {};
   for (const r of air.stations) if (r.online && r.operator) (onNow[r.operator] = onNow[r.operator] || []).push(r.name || '(unnamed)');
   const bands = os.bandsUsed;
-  $('opsTable').innerHTML = `<div class="hscroll"><table class="matrix ops"><thead><tr><th>Operator</th><th>QSOs</th><th>Points</th><th>CW</th><th>Phone</th><th>Digital</th>${bands.map((b) => `<th>${esc(b)}</th>`).join('')}<th>60 min</th><th>Best hour</th><th>Last QSO</th><th class="left">On now</th></tr></thead><tbody>${os.operators.map((o) => `
+  $('opsTable').innerHTML = `<div class="hscroll"><table class="matrix ops"><thead><tr><th>Operator</th><th>QSOs</th><th class="contest-only">Points</th><th>CW</th><th>Phone</th><th>Digital</th>${bands.map((b) => `<th>${esc(b)}</th>`).join('')}<th>60 min</th><th>Best hour</th><th>Last QSO</th><th class="left">On now</th></tr></thead><tbody>${os.operators.map((o) => `
     <tr data-op="${esc(o.call)}" class="${o.call === me.operator ? 'mine' : ''} ${o.call === S.opPick ? 'picked' : ''}">
       <td>${o.call ? `${esc(o.call)} <span class="muted">${esc(o.name)}</span>` : '<span class="muted">(no operator)</span>'}</td>
-      <td title="${Math.round(o.share * 100)}% of all QSOs">${o.qsos}</td><td>${o.points}</td>
+      <td title="${Math.round(o.share * 100)}% of all QSOs">${o.qsos}</td><td class="contest-only">${o.points}</td>
       ${['CW', 'PH', 'DG'].map((g) => `<td class="${o.modes[g] ? '' : 'zero'}">${o.modes[g] || 0}</td>`).join('')}
       ${bands.map((b) => `<td class="${o.bands[b] ? '' : 'zero'}">${o.bands[b] || 0}</td>`).join('')}
       <td>${o.last60}</td>
@@ -864,7 +934,12 @@ async function enterPressed() {
   const active = document.activeElement;
   if (!callText) return runMacro(1);
   if (callText.includes('?')) return runMacro(5, callText);
-  const next = !F.cls.value.trim() ? F.cls : !F.section.value.trim() ? F.section : null;
+  // General logging: only the call is needed. Enter in the call box sends their
+  // call and report; Enter in any other box logs it.
+  if (S.static.general) {
+    if (active === F.call) { await runMacro(6, callText); G.name.focus(); G.name.select(); return; }
+  }
+  const next = S.static.general ? null : !F.cls.value.trim() ? F.cls : !F.section.value.trim() ? F.section : null;
   if (next) {
     if (active === F.call || active === F.band || active === F.mode || active === F.freq) await runMacro(6, callText);
     next.focus(); next.select();
@@ -925,6 +1000,7 @@ function renderAll(flash) {
   renderParked();
   renderLog();
   renderSections(flash);
+  renderStates();
   renderMatrix();
   renderScore();
   renderSetup();
@@ -957,14 +1033,15 @@ async function refresh(flash) {
   if (!S.editing) {
     if (document.activeElement !== F.band) F.band.value = S.state.station.band;
     if (document.activeElement !== F.mode) F.mode.value = S.state.station.mode;
+    if (S.rstMode !== F.mode.value) fillRst();
   }
   renderAll(flash);
 }
 
 // ---- entry --------------------------------------------------------------
 function clearEntry() {
-  F.call.value = ''; F.cls.value = ''; F.section.value = '';
-  for (const el of [F.call, F.cls, F.section]) el.classList.remove('field-error', 'dupe');
+  F.call.value = '';
+  for (const el of [F.call, F.cls, F.section, ...Object.values(G)]) el.classList.remove('field-error', 'dupe');
   $('partials').innerHTML = ''; $('sectionHints').innerHTML = '';
   if (S.editing) {
     S.editing = null;
@@ -974,6 +1051,7 @@ function clearEntry() {
     F.band.value = S.state.station.band;
     F.mode.value = S.state.station.mode;
   }
+  clearExchange();
   F.call.focus();
 }
 
@@ -985,7 +1063,10 @@ async function checkCall() {
   const dupe = res.dupe && !(S.editing && S.editing.call === res.call);
   F.call.classList.toggle('dupe', dupe);
   const others = res.worked.filter((w) => !(w.band === F.band.value && w.mode_group === modeGroup(F.mode.value)));
-  if (dupe) setStatus(`DUPE: ${res.call} already worked on ${F.band.value} ${modeGroup(F.mode.value)}`, 'bad', true);
+  if (res.last && !S.editing) {
+    const l = res.last;
+    setStatus(`${res.call} worked before: ${[l.name, l.qth, l.state].filter(Boolean).join(', ')}${l.name || l.qth || l.state ? ' · ' : ''}${l.band} ${l.mode}, ${l.ts.slice(5, 10)} ${utc(l.ts)}`, 'good', true);
+  } else if (dupe) setStatus(`DUPE: ${res.call} already worked on ${F.band.value} ${modeGroup(F.mode.value)}`, 'bad', true);
   else if (others.length) setStatus(`${res.call} worked on ${others.map((w) => `${w.band} ${w.mode_group}`).join(', ')}: new here`, 'good', true);
   else if (S.statusFromCheck) setStatus('');
   $('partials').innerHTML = res.partials.filter((c) => c !== res.call)
@@ -1009,7 +1090,7 @@ async function parkCurrent() {
   if (!text) { F.call.value = ''; return; }
   const slot = await call(api.park(text));
   setStatus(`Parked ${text.toUpperCase()} in slot ${slot}`, 'warn');
-  F.call.value = ''; F.cls.value = ''; F.section.value = '';
+  F.call.value = ''; clearExchange();
   F.call.classList.remove('dupe');
   $('partials').innerHTML = ''; $('sectionHints').innerHTML = '';
   await refresh();
@@ -1023,7 +1104,7 @@ async function recallParked(slot) {
   const recalled = await call(api.unpark(slot));
   if (current) await call(api.park(current));
   F.call.value = recalled || '';
-  F.cls.value = ''; F.section.value = '';
+  clearExchange();
   setStatus(`Recalled ${recalled}` + (current ? `; parked ${current.toUpperCase()}` : ''), 'warn');
   await refresh();
   F.call.focus();
@@ -1032,7 +1113,7 @@ async function recallParked(slot) {
 }
 
 async function submit() {
-  for (const el of [F.call, F.cls, F.section]) el.classList.remove('field-error');
+  for (const el of [F.call, F.cls, F.section, ...Object.values(G)]) el.classList.remove('field-error');
   let section = F.section.value.trim();
   const hints = sectionHints(section);
   const exact = hints.find((h) => h.code === section.toUpperCase() || h.name.toUpperCase() === section.toUpperCase());
@@ -1041,6 +1122,7 @@ async function submit() {
     call: F.call.value, class: F.cls.value, section,
     band: F.band.value, mode: F.mode.value, freq_khz: F.freq.value.trim() || null,
   };
+  if (S.static.general) for (const [k, el] of Object.entries(G)) input[k] = el.value;
   const before = new Set(S.state.stats.sectionsWorked);
   try {
     let q;
@@ -1058,11 +1140,11 @@ async function submit() {
     if (!wasEdit) {
       const dupe = S.state.recent.find((r) => r.id === q.id)?.dupe;
       const banned = (S.static.bannedModes || []).includes(q.mode);
-      setStatus(`Logged ${q.call} ${q.class} ${q.section} on ${q.band} ${q.mode_group}` + (dupe ? ' (dupe, 0 points)' : '') + (banned ? ` (${q.mode} is not allowed in ${S.static.contestName}: 0 points)` : '') + (fresh.size ? ` · NEW SECTION ${[...fresh].join(' ')}` : ''), dupe || banned ? 'warn' : 'good');
+      setStatus(`Logged ${[q.call, q.class, q.section, q.name, q.state].filter(Boolean).join(' ')} on ${q.band} ${q.mode_group}` + (dupe ? ' (dupe, 0 points)' : '') + (banned ? ` (${q.mode} is not allowed in ${S.static.contestName}: 0 points)` : '') + (fresh.size ? ` · NEW SECTION ${[...fresh].join(' ')}` : ''), dupe || banned ? 'warn' : 'good');
     }
     return true;
   } catch (err) {
-    const el = { call: F.call, class: F.cls, section: F.section }[err.field];
+    const el = { call: F.call, class: F.cls, section: F.section, ...G }[err.field];
     if (el) { el.classList.add('field-error'); el.focus(); el.select(); }
     setStatus(err.message, 'bad');
     return false;
@@ -1072,12 +1154,19 @@ async function submit() {
 function startEdit(q) {
   S.editing = q;
   F.call.value = q.call; F.cls.value = q.class; F.section.value = q.section;
+  for (const [k, el] of Object.entries(G)) el.value = q[k] || '';
   F.band.value = q.band; F.mode.value = q.mode; F.freq.value = q.freq_khz ?? '';
   $('entry').classList.add('editing');
   $('btnLog').textContent = 'Save';
   $('btnCancelEdit').classList.remove('hidden');
   setStatus(`Editing ${q.call} from ${utc(q.ts)}. Enter saves, Esc cancels.`, 'warn');
   F.call.focus();
+}
+
+// From the call to the first box that needs typing. The usual report is already in.
+function focusExchange() {
+  const el = S.static.general ? G.name : F.cls;
+  el.focus(); el.select();
 }
 
 // ---- wiring -------------------------------------------------------------
@@ -1104,7 +1193,7 @@ function wire() {
   // Space moves between exchange fields, as in most contest loggers.
   $('btnPartial').addEventListener('mousedown', (e) => e.preventDefault());
   $('btnPartial').addEventListener('click', () => sendPartial());
-  F.call.addEventListener('keydown', (e) => { if (e.key === ' ') { e.preventDefault(); F.cls.focus(); F.cls.select(); } });
+  F.call.addEventListener('keydown', (e) => { if (e.key === ' ') { e.preventDefault(); focusExchange(); } });
   F.cls.addEventListener('keydown', (e) => { if (e.key === ' ') { e.preventDefault(); F.section.focus(); F.section.select(); } });
 
   document.addEventListener('keydown', (e) => {
@@ -1138,7 +1227,7 @@ function wire() {
 
   $('partials').addEventListener('click', (e) => {
     const c = e.target.closest('[data-call]');
-    if (c) { F.call.value = c.dataset.call; scheduleCheck(); F.cls.focus(); }
+    if (c) { F.call.value = c.dataset.call; scheduleCheck(); focusExchange(); }
   });
   $('sectionHints').addEventListener('click', (e) => {
     const s = e.target.closest('[data-sec]');
@@ -1182,12 +1271,23 @@ function wire() {
     await call(api.setEvent({ [key]: v })); await refresh();
   }));
   $('sEventType').addEventListener('change', guarded(async () => {
-    const [contest, year] = $('sEventType').value.split(':');
-    const label = $('sEventType').selectedOptions[0].textContent;
-    if (!window.confirm(`Switch every station to ${label}? Each contest keeps its own log; switching back brings the other log back.`)) { await refresh(); return; }
-    await call(api.setEvent({ contest, year: Number(year) })); await refresh();
+    const c = S.state.eventChoices.find((x) => x.id === $('sEventType').value);
+    const { label } = c;
+    $('sEventType').blur();
+    if (!window.confirm(`Switch every station to ${label}? Each event keeps its own log; switching back brings the other log back.`)) { await refresh(); return; }
+    await call(api.setEvent(c.contest === 'GENERAL' ? { contest: c.contest, special: c.special } : { contest: c.contest, year: c.year })); await refresh();
     setStatus(`Now logging ${label}`, 'good');
   }));
+  $('btnNewEvent').addEventListener('click', guarded(async () => {
+    const name = $('newEventName').value.trim();
+    const callsign = $('newEventCall').value.trim().toUpperCase();
+    if (!window.confirm(`Start "${name}" as ${callsign} and switch every station to it?`)) return;
+    await call(api.createEvent({ name, call: callsign }));
+    $('newEventName').value = ''; $('newEventCall').value = '';
+    await refresh();
+    setStatus(`Now logging ${name}`, 'good');
+  }));
+  ev('sEventName', 'name', false);
   ev('sCall', 'call'); ev('sGota', 'gotaCall'); ev('sClass', 'class'); ev('sSection', 'section');
   ev('sPower', 'power', false); ev('sClub', 'club', false);
   const st = (id, key, upper = true) => $(id).addEventListener('change', guarded(async () => {
@@ -1404,12 +1504,24 @@ function buildStaticUi() {
     <td>${b.per ? `<input type="number" min="0" id="b-${b.id}" data-bonus="${b.id}">` : `<input type="checkbox" id="b-${b.id}" data-bonus="${b.id}" ${b.derived ? 'disabled' : ''}>`}</td>
     <td class="pts">${b.om ? `×${b.om}` : `${b.points}${b.per ? ' each' : ''}`}</td>
     <td><input class="note" data-note="${b.id}" placeholder="Proof: where it is, who has it" maxlength="500"></td></tr>`).join('');
-  $('sEventType').innerHTML = S.static.eventChoices.map((c) => `<option value="${c.contest}:${c.year}">${esc(c.label)}</option>`).join('');
+  const { general } = S.static;
+  document.body.classList.toggle('general', general);
+  for (const [tab, show] of [['sections', !general], ['map', !general], ['states', general]]) document.querySelector(`#tabs [data-tab="${tab}"]`).classList.toggle('hidden', !show);
+  document.querySelector('#tabs [data-tab="score"]').textContent = general ? 'Totals' : 'Score';
+  $('sCallLabel').textContent = general ? 'Callsign on the air' : 'Club call';
+  $('sSectionLabel').textContent = general ? 'Our state (sent in messages)' : 'Section';
   $('sClass').placeholder = S.static.contest === 'WFD' ? '2O' : '4A';
   $('sClassLabel').textContent = S.static.contest === 'WFD' ? 'Class (number + H/I/O/M)' : 'Class';
-  $('sGotaWrap').classList.toggle('hidden', S.static.contest === 'WFD');
-  document.querySelector('#sRole option[value=gota]').hidden = S.static.contest === 'WFD';
+  $('sGotaWrap').classList.toggle('hidden', S.static.contest !== 'ARRL-FD');
+  document.querySelector('#sRole option[value=gota]').hidden = S.static.contest !== 'ARRL-FD';
   F.mode.innerHTML = S.static.modes.map((m) => `<option value="${m.id}">${m.id}${(S.static.bannedModes || []).includes(m.id) ? ' (not allowed)' : ''}</option>`).join('');
+  // The open tab may not exist in the event just switched to.
+  const open = document.querySelector('#tabs button.active');
+  if (open && open.classList.contains('hidden')) {
+    const next = document.querySelector('#tabs button:not(.hidden)');
+    open.classList.remove('active'); next.classList.add('active');
+    document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('hidden', t.id !== `tab-${next.dataset.tab}`));
+  }
   if (S.staticWired) return;
   S.staticWired = true;
   $('bonusList').addEventListener('change', async (e) => {

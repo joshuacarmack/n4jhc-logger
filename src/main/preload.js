@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('logger', {
   park: call('park:add'),
   unpark: call('park:take'),
   setEvent: call('settings:event'),
+  createEvent: call('event:create'),
   setStation: call('settings:station'),
   setBonus: call('bonus:set'),
   chooseBackupDir: call('backup:choose'),

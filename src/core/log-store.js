@@ -7,6 +7,7 @@ const { getBand, getMode } = require('./bands');
 const { resolveSection } = require('./sections');
 const { parseClass } = require('./rules');
 const { findDupes } = require('./scoring');
+const { normalizeState } = require('./states');
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
@@ -56,6 +57,9 @@ CREATE TABLE IF NOT EXISTS parked (
 );
 `;
 
+// Details of a general or special event contact. All optional; contests leave them empty.
+const GENERAL_FIELDS = ['rst_sent', 'rst_rcvd', 'name', 'qth', 'state', 'grid', 'notes'];
+
 const PARK_SLOTS = 9;
 const PARK_TTL_MS = 30 * 60 * 1000;
 
@@ -77,9 +81,10 @@ class LogStore {
     if (!this.db.prepare('PRAGMA table_info(qsos)').all().some((c) => c.name === 'event')) {
       this.db.exec("ALTER TABLE qsos ADD COLUMN event TEXT NOT NULL DEFAULT ''");
     }
+    this._addGeneralFields();
     this.db.exec('CREATE INDEX IF NOT EXISTS idx_qsos_event ON qsos(event)');
     this.now = now;
-    this.eventCtx = null; // { id, classLetters, classHelp, extraSections }; null = every QSO, A-F classes
+    this.eventCtx = null; // { id, general, classLetters, classHelp, extraSections }; null = every QSO, A-F classes
     this.stationId = this.getMeta('station_id');
     if (!this.stationId) {
       this.stationId = crypto.randomUUID();
@@ -87,6 +92,24 @@ class LogStore {
     }
     this._lastMs = 0;
     this._counter = 0;
+  }
+
+  // Added with general logging. A station that synced such contacts while still on
+  // an older version kept them whole in its change log, so fill them in from there.
+  _addGeneralFields() {
+    const have = new Set(this.db.prepare('PRAGMA table_info(qsos)').all().map((c) => c.name));
+    const missing = GENERAL_FIELDS.filter((f) => !have.has(f));
+    if (!missing.length) return;
+    transaction(this.db, () => {
+      for (const f of missing) this.db.exec(`ALTER TABLE qsos ADD COLUMN ${f} TEXT NOT NULL DEFAULT ''`);
+      const rows = this.db.prepare(`SELECT c.qso_id, c.body FROM changes c JOIN qsos q ON q.id = c.qso_id AND q.version = c.version
+                                    WHERE c.op = 'upsert' AND c.body LIKE '%"rst_sent"%'`).all();
+      const set = this.db.prepare(`UPDATE qsos SET ${GENERAL_FIELDS.map((f) => `${f} = ?`).join(', ')} WHERE id = ?`);
+      for (const r of rows) {
+        const b = JSON.parse(r.body);
+        set.run(...GENERAL_FIELDS.map((f) => b[f] || ''), r.qso_id);
+      }
+    });
   }
 
   close() {
@@ -130,6 +153,12 @@ class LogStore {
     return true;
   }
 
+  // Every shared setting whose name starts with prefix, by the rest of the name.
+  sharedWithPrefix(prefix) {
+    const hits = Object.entries(this.sharedSnapshot()).filter(([k, rec]) => k.startsWith(prefix) && rec.value);
+    return Object.fromEntries(hits.map(([k, rec]) => [k.slice(prefix.length), rec.value]));
+  }
+
   sharedSnapshot() {
     const rows = this.db.prepare("SELECT k, v FROM meta WHERE k LIKE 'shared:%'").all();
     return Object.fromEntries(rows.map((r) => [r.k.slice(7), JSON.parse(r.v)]));
@@ -168,24 +197,20 @@ class LogStore {
     const call = normalizeCall(input.call);
     if (!looksLikeCall(call)) throw new ValidationError('call', 'Callsign looks wrong');
     const ctx = this._ctx() || {};
-    const cls = parseClass(input.class, ctx.classLetters || 'ABCDEF');
-    if (!cls) throw new ValidationError('class', `Class should be ${ctx.classHelp || 'a number and a letter A to F, like 3A'}`);
-    const secText = String(input.section || '').trim().toUpperCase();
-    const section = (ctx.extraSections || []).includes(secText) ? secText : resolveSection(input.section);
-    if (!section) throw new ValidationError('section', 'Unknown section');
+    const exchange = ctx.general ? this._generalDetails(input) : this._contestExchange(input, ctx);
     const band = getBand(input.band);
-    if (!band) throw new ValidationError('band', 'Pick a Field Day band');
+    if (!band || (band.general && !ctx.general)) throw new ValidationError('band', ctx.general ? 'Pick a band' : 'Pick a Field Day band');
     const mode = getMode(input.mode);
     if (!mode) throw new ValidationError('mode', 'Pick a mode');
     const tsEpoch = input.ts_epoch != null ? Number(input.ts_epoch) : this.now();
     const freq = input.freq_khz != null && input.freq_khz !== '' ? Number(input.freq_khz) : null;
+    const role = input.role ?? station.role;
     return {
       call,
       band: band.id,
       mode: mode.id,
       mode_group: mode.group,
-      class: cls.text,
-      section,
+      ...exchange,
       freq_khz: Number.isFinite(freq) ? freq : null,
       ts: new Date(tsEpoch).toISOString(),
       ts_epoch: tsEpoch,
@@ -193,7 +218,32 @@ class LogStore {
       station_id: input.station_id || this.stationId,
       station_name: String(input.station_name ?? station.name ?? ''),
       event: input.event ?? ctx.id ?? '',
-      role: ['main', 'gota', 'vhf'].includes(input.role ?? station.role) ? (input.role ?? station.role) : 'main',
+      role: !ctx.general && ['main', 'gota', 'vhf'].includes(role) ? role : 'main',
+    };
+  }
+
+  _contestExchange(input, ctx) {
+    const cls = parseClass(input.class, ctx.classLetters || 'ABCDEF');
+    if (!cls) throw new ValidationError('class', `Class should be ${ctx.classHelp || 'a number and a letter A to F, like 3A'}`);
+    const secText = String(input.section || '').trim().toUpperCase();
+    const section = (ctx.extraSections || []).includes(secText) ? secText : resolveSection(input.section);
+    if (!section) throw new ValidationError('section', 'Unknown section');
+    return { class: cls.text, section };
+  }
+
+  // General logging: everything but the call is optional.
+  _generalDetails(input) {
+    const text = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+    const rst = (field) => {
+      const v = text(input[field], 10).toUpperCase();
+      if (v && !/^[-+]?\d{1,3}[A-Z]{0,2}$/.test(v)) throw new ValidationError(field, 'Signal report should look like 59, 599 or -12');
+      return v;
+    };
+    return {
+      class: '', section: '',
+      rst_sent: rst('rst_sent'), rst_rcvd: rst('rst_rcvd'),
+      name: text(input.name, 40), qth: text(input.qth, 60), state: normalizeState(text(input.state, 40)),
+      grid: text(input.grid, 8).toUpperCase(), notes: text(input.notes, 300),
     };
   }
 
@@ -269,16 +319,17 @@ class LogStore {
 
       const b = change.body;
       this.db.prepare(`INSERT INTO qsos (id, call, band, mode, mode_group, class, section, freq_khz, ts, ts_epoch,
-                         operator, station_id, station_name, role, event, deleted, version)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+                         operator, station_id, station_name, role, event, ${GENERAL_FIELDS.join(', ')}, deleted, version)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${GENERAL_FIELDS.map(() => '?').join(', ')}, 0, ?)
                        ON CONFLICT(id) DO UPDATE SET call = excluded.call, band = excluded.band, mode = excluded.mode,
                          mode_group = excluded.mode_group, class = excluded.class, section = excluded.section,
                          freq_khz = excluded.freq_khz, ts = excluded.ts, ts_epoch = excluded.ts_epoch,
                          operator = excluded.operator, station_id = excluded.station_id,
-                         station_name = excluded.station_name, role = excluded.role, event = excluded.event, deleted = 0,
+                         station_name = excluded.station_name, role = excluded.role, event = excluded.event,
+                         ${GENERAL_FIELDS.map((f) => `${f} = excluded.${f}`).join(', ')}, deleted = 0,
                          version = excluded.version`)
         .run(change.qso_id, b.call, b.band, b.mode, b.mode_group, b.class, b.section, b.freq_khz ?? null,
-          b.ts, b.ts_epoch, b.operator || '', b.station_id, b.station_name || '', b.role || 'main', b.event || '', change.version);
+          b.ts, b.ts_epoch, b.operator || '', b.station_id, b.station_name || '', b.role || 'main', b.event || '', ...GENERAL_FIELDS.map((f) => b[f] || ''), change.version);
       return true;
     });
   }
@@ -315,7 +366,7 @@ class LogStore {
   }
 
   // Only the current event's QSOs count anywhere (scoring, dupes, exports, upload).
-  // ctx: { id, classLetters, classHelp, extraSections }, or a function returning it.
+  // ctx: { id, general, classLetters, classHelp, extraSections }, or a function returning it.
   setEventContext(ctx) {
     this.eventCtx = ctx;
   }
@@ -360,14 +411,18 @@ class LogStore {
     const worked = this.db.prepare(`SELECT DISTINCT band, mode_group FROM qsos
                                     WHERE deleted = 0 AND call = ? AND (role = 'gota') = ?${ev.sql}`)
       .all(call, gota ? 1 : 0, ...ev.params).map((r) => ({ band: r.band, mode_group: r.mode_group }));
-    const dupe = worked.some((w) => w.band === band && w.mode_group === modeGroup);
+    const general = Boolean((this._ctx() || {}).general);
+    const dupe = !general && worked.some((w) => w.band === band && w.mode_group === modeGroup);
+    // General logging: who they were last time, instead of a dupe warning.
+    const last = general
+      ? this._row(this.db.prepare(`SELECT * FROM qsos WHERE deleted = 0 AND call = ?${ev.sql} ORDER BY ts_epoch DESC LIMIT 1`).get(call, ...ev.params)) : null;
     let partials = [];
     if (call.length >= 2) {
       const like = '%' + call.replace(/[\\%_]/g, (c) => '\\' + c) + '%';
       partials = this.db.prepare(`SELECT DISTINCT call FROM qsos WHERE deleted = 0 AND call LIKE ? ESCAPE '\\'
                                   ORDER BY call LIMIT 12`).all(like).map((r) => r.call);
     }
-    return { call, dupe, worked, partials };
+    return { call, dupe, worked, partials, last };
   }
 
   // ---- call parking -----------------------------------------------------
@@ -410,4 +465,4 @@ class LogStore {
   }
 }
 
-module.exports = { LogStore, ValidationError, PARK_SLOTS, PARK_TTL_MS };
+module.exports = { LogStore, GENERAL_FIELDS, ValidationError, PARK_SLOTS, PARK_TTL_MS };
