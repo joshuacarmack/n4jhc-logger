@@ -10,6 +10,7 @@ bump `version` in package.json to match, and run the release workflow.
 
 ## Unreleased
 
+- Fixed: the logger didn't finish closing when a radio was connected. Closing it while the voice keyer is talking also makes sure the radio stops transmitting first.
 - Special events and everyday logging, not only Field Day. Setup › Event › New special event starts a separate log with its own name and callsign (a 1x1 call like W4T, say) and switches every station to it. There is also a General log for everyday contacts. Contest logs and the club's Field Day call are untouched: pick them again under Now logging.
 - In those logs the entry line takes signal reports (59 or 599 already filled in), name, city, state or country, and notes. Only the callsign is required. There is no score and there are no dupes; typing a call you worked before shows their name, city and when.
 - A States tab shows the states and provinces worked, and any countries. The 60, 30, 17 and 12 m bands can be picked there too, with their US limits in the band plan, including the 2026 rules for 60 m.

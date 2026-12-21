@@ -610,6 +610,7 @@ let fakeRadio = null;
 async function connectRig() {
   clearTimeout(rigTimer);
   if (rig) { const old = rig; rig = null; await old.close().catch(() => {}); }
+  if (shuttingDown) return;
   const cfg = rigConfig();
   if (!cfg.enabled || !cfg.port) { rigState = { connected: false, freqHz: null, mode: null, error: null, sendingUntil: 0 }; sendRigState(); return; }
   const opts = { path: cfg.port, baudRate: Number(cfg.baud) || 19200, address: parseInt(cfg.address, 16) || 0x94, breakIn: cfg.breakIn || 'semi' };
@@ -627,8 +628,9 @@ async function connectRig() {
     await r.open();
     await r.setWpm(cfg.wpm);
   } catch {
-    onRigState(r.state);
+    if (rig === r) onRigState(r.state);
   }
+  if (rig !== r) return; // replaced, or the app is closing
   // Keep trying while the radio is unplugged or off.
   const watch = () => {
     rigTimer = setTimeout(() => {
@@ -1265,15 +1267,37 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 
+let shuttingDown = false;
+let unkeying = null; // set while the radio is told to stop transmitting
+
+// The log closes here, so nothing that runs later may use it: an error thrown
+// while quitting opens an error box that keeps the app from closing.
 app.on('before-quit', () => {
+  if (shuttingDown) return;
+  shuttingDown = true;
   clearInterval(backupTimer);
   if (uploader) uploader.stop();
-  if (speech && speech.ptt && rig) rig.ptt(false).catch(() => {});
-  if (rig) rig.close().catch(() => {});
+  if (speech) { clearTimeout(speech.timer); speech = null; }
+  clearTimeout(rigTimer);
+  if (rig) {
+    const r = rig;
+    rig = null; // its last events, such as the port closing, are ignored
+    rigState = { connected: false, freqHz: null, mode: null, error: null, sendingUntil: 0 };
+    const closed = r.close().catch(() => {});
+    if (r.transmitting) unkeying = closed;
+  }
   if (synth) synth.close();
   if (wsjtx) wsjtx.stop();
   if (controlServer) controlServer.close();
   if (adminServer) adminServer.close();
   if (sync) sync.stop();
   if (store) { runBackup(); store.close(); store = null; }
+});
+
+// Hold the exit just long enough for the radio to stop transmitting.
+app.on('will-quit', (e) => {
+  if (!unkeying) return;
+  e.preventDefault();
+  const limit = new Promise((r) => setTimeout(r, 1500));
+  Promise.race([unkeying, limit]).then(() => { unkeying = null; app.quit(); });
 });
