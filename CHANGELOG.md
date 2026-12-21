@@ -10,6 +10,10 @@ bump `version` in package.json to match, and run the release workflow.
 
 ## Unreleased
 
+- Setup is split into pages with a list on the left (Radio, Phone messages, WSJT-X, Event, Station, Operators, Messages, Network, Public dashboard, Stream Deck, Updates, Backups, Password) instead of one long scroll. The list shows which pages anyone can change and which need the settings password, with a lock on the locked ones and a ⚠ on anything not set up yet (club call, class or section, operators, event key, password).
+- A bar at the top of Setup says whether settings are locked, unlocked (with a Lock now button) or have no password at all.
+- The bonus checklist on the Score tab is now locked with the settings password like the rest of the event setup. Without it the boxes and proof notes are read-only, and the Score tab has its own Unlock box. Set a settings password, or anyone can still change them.
+
 ## 0.1.6 - 2026-12-20
 
 - Synthesized voice for phone: F1–F8 can speak CQ, the exchange and the other messages with the computer's own voice instead of the radio's voice memories, so nobody has to record T1–T8. Calls are spelled phonetically (KE4ABC is "Kilo Echo Four Alpha Bravo Charlie") and the section is said by name. Works with no internet. Turn it on in Setup › Radio › Phone messages, pick the radio's sound device (USB Audio CODEC) and set the IC-7300's DATA OFF MOD to MIC,USB. The logger keys the radio while it talks and unkeys when done; Esc stops it.
