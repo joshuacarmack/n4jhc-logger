@@ -12,7 +12,7 @@ A networked, offline-first ham radio logger built for W4TRC's ARRL Field Day ope
 - Rate meter per station and operator.
 - Bonus checklist with proof notes, and a printable submission summary for the ARRL entry form (Score tab).
 - Big needed-sections board in its own window for a second screen or TV (Sections tab › Big needed view, F11 for full screen).
-- Icom IC-7300 over USB: frequency and mode follow the radio, F1 to F8 send CW messages or play the radio's voice memories, and a Stream Deck can trigger them.
+- Icom IC-7300 over USB: frequency and mode follow the radio, F1 to F8 send CW messages, play the radio's voice memories or speak phone messages with the computer's own voice (no internet needed), and a Stream Deck can trigger them.
 
 Later phases add more radios, a WSJT-X/FT8 feed, general-purpose logging and a web logger for nets.
 
@@ -57,13 +57,14 @@ Every station also serves a read-only admin page on **TCP 47813**: every compute
 1. Plug the radio's USB cable in. On Windows, install Icom's USB driver (from icom.co.jp or icomamerica.com) so the radio shows up as a COM port.
 2. On the radio: Menu › Set › Connectors › CI-V: **CI-V USB Port: Unlink from [REMOTE]**, **CI-V USB Baud Rate: 19200**, **CI-V Address: 94h**. For CW the radio needs **BK-IN** (break-in) on or it only plays sidetone; the logger turns semi break-in on by itself before keying (Setup › Radio › Break-in to change that).
 3. In the logger: Setup › Radio, tick **Use a radio**, pick the port. Radio settings are per station and need no settings password. The radio bar under the entry line shows the frequency and mode; with **follow the radio** on, band, mode and kHz track the radio.
-4. The **Keyer** tab shows all eight messages as big buttons with exactly what each will send (CW text with the call filled in, or the voice memory number), plus Stop, keyer speed and a box for any CW text. F1 to F8 send the same messages from anywhere. In CW the radio's own keyer sends the text (CQ, exchange, TU, and so on; `{MYCALL}` `{MYCLASS}` `{MYSECT}` `{CALL}` `{OP}` fill in). In phone, F*n* plays the radio's voice memory T*n*: record them first on the radio's VOICE screen (MENU › VOICE, in SSB mode). Esc stops sending; PgUp and PgDn change the keyer speed. Messages are shared by every station and edited in Setup (password).
+4. The **Keyer** tab shows all eight messages as big buttons with exactly what each will send (CW text with the call filled in, or the voice memory number), plus Stop, keyer speed and a box for any CW text. F1 to F8 send the same messages from anywhere. In CW the radio's own keyer sends the text (CQ, exchange, TU, and so on; `{MYCALL}` `{MYCLASS}` `{MYSECT}` `{CALL}` `{OP}` fill in). In phone, F*n* plays the radio's voice memory T*n*: record them first on the radio's VOICE screen (MENU › VOICE, in SSB mode). Esc stops sending; PgUp and PgDn change the keyer speed.
+5. **Synthesized voice (no recording):** Setup › Radio › Phone messages › **Synthesized voice**. The logger speaks each message's *Spoken* text with the computer's built-in text to speech (Windows voices, or macOS `say`; works offline), spells calls phonetically ("Whiskey Four Tango Romeo Charlie"), says the section by name, keys the radio over CI-V and plays the sound into the IC-7300's USB audio. On the radio: Menu › Set › Connectors › MOD Input › **DATA OFF MOD: MIC,USB** (or USB) and USB MOD Level about 50%. Pick the radio's sound device (**USB Audio CODEC** on Windows) in the same setup. With synthesized voice on, "Enter sends messages" works in phone too, and the Keyer tab has a box to say any text. Messages are shared by every station and edited in Setup (password).
 
 Other Icom radios that use CI-V (IC-7610, IC-705, IC-9700) should work with their own CI-V address; only the IC-7300 has been designed for.
 
 ### Stream Deck
 
-The logger listens on `http://127.0.0.1:47820` (this computer only). Setup › Stream Deck lists one address per button, each with this station's key, for example `http://127.0.0.1:47820/api/macro/1?key=…` for F1 (CQ). In the Stream Deck app, use a **Website** action with **GET request in background** ticked, or a Web Requests plugin, and paste the address. `/api/stop` stops sending, `/api/voice/1` to `/api/voice/8` play a voice memory in any mode. A simpler option is a **Hotkey** action that presses F1 to F8 while the logger window is in front.
+The logger listens on `http://127.0.0.1:47820` (this computer only). Setup › Stream Deck lists one address per button, each with this station's key, for example `http://127.0.0.1:47820/api/macro/1?key=…` for F1 (CQ). In the Stream Deck app, use a **Website** action with **GET request in background** ticked, or a Web Requests plugin, and paste the address. `/api/stop` stops sending, `/api/voice/1` to `/api/voice/8` play a voice memory in any mode, and `/api/say?text=…` speaks any text with synthesized voice. A simpler option is a **Hotkey** action that presses F1 to F8 while the logger window is in front.
 
 ## Running it
 
@@ -86,7 +87,7 @@ The log is a SQLite file in the app's data folder (`%APPDATA%\n4jhc-logger` on W
 | Space | Next exchange field (Call, Class, Section) |
 | Enter | Log the QSO (or save an edit) |
 | Esc | Stop the radio sending; otherwise clear the entry line, or cancel an edit |
-| F1 to F8 | Send CW message, or play voice memory T1 to T8 in phone |
+| F1 to F8 | Send CW message, or in phone play voice memory T1 to T8 or speak the message |
 | PgUp / PgDn | Keyer speed up or down 2 WPM (CW) |
 | Enter (CW, radio connected) | Enter sends messages: empty call box sends CQ; a partial call with `?` (like `K4?`) sends it as typed, then the `?` is cleared from the box (the `?` button left of the call box does the same with a click); a call sends their call and our exchange and jumps to Class; a full exchange logs and sends TU. Turn off on the Keyer tab. |
 | `//` or F12 | Park the call being typed |

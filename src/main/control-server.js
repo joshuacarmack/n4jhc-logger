@@ -5,9 +5,10 @@
 // not in front. Every request needs the station's control key, so a web page
 // open in a browser can't key the transmitter.
 //
-//   GET or POST /api/macro/1..8   F1-F8: CW text in CW, voice memory in phone
+//   GET or POST /api/macro/1..8   F1-F8: CW text in CW, voice memory or synthesized voice in phone
 //   GET or POST /api/voice/1..8   play voice memory T1-T8 (0 stops)
 //   GET or POST /api/cw?text=...  key any CW text ({MYCALL} etc. work)
+//   GET or POST /api/say?text=... speak any text on the air with synthesized voice
 //   GET or POST /api/stop         stop CW or voice now
 //   GET         /api/state        radio and station state as JSON
 // Key: ?key=<control key> or header X-N4JHC-Key.
@@ -28,6 +29,7 @@ function startControlServer({ port, token, actions }) {
       if ((m = /^\/api\/macro\/([1-8])$/.exec(url.pathname))) return send(200, { ok: true, result: await actions.macro(Number(m[1])) });
       if ((m = /^\/api\/voice\/([0-8])$/.exec(url.pathname))) return send(200, { ok: true, result: await actions.voice(Number(m[1])) });
       if (url.pathname === '/api/cw') return send(200, { ok: true, result: await actions.cw(url.searchParams.get('text') || '') });
+      if (url.pathname === '/api/say') return send(200, { ok: true, result: await actions.say(url.searchParams.get('text') || '') });
       if (url.pathname === '/api/stop') return send(200, { ok: true, result: await actions.stop() });
       if (url.pathname === '/api/state') return send(200, { ok: true, result: await actions.state() });
       return send(404, { ok: false, error: 'Unknown command' });

@@ -20,6 +20,7 @@ const { SyncNode, keyId } = require('../net/sync-node');
 const { Uploader } = require('../net/uploader');
 const { IcomRig, listPorts } = require('../rig/icom');
 const { DEFAULT_MACROS, fillMacro } = require('../rig/macros');
+const { Synthesizer, spokenText } = require('../rig/speech');
 const { loggerMode, cwTimeline } = require('../rig/civ');
 const { bandForFreq } = require('../core/bandplan');
 const { startControlServer } = require('./control-server');
@@ -52,6 +53,10 @@ let adminServer = null;
 let adminError = null;
 let dbFile = '';
 let cpuSample = { at: 0, times: null, pct: null };
+let synth = null; // text to speech for phone messages
+let speech = null; // the synthesized message playing now: { id, done, timer, ptt }
+let speechSeq = 0;
+let prerenderTimer = null;
 
 const DEFAULT_EVENT = { contest: 'ARRL-FD', year: DEFAULT_YEAR, call: 'W4TRC', gotaCall: '', class: '1A', section: 'TN', power: 'low', club: '' };
 const DEFAULT_STATION = { name: '', role: 'main', operator: '', band: '20m', mode: 'SSB', theme: 'light' };
@@ -77,6 +82,18 @@ function rigConfig() {
 // WSJT-X/JTDX over UDP. Each station's own; no settings password needed.
 function wsjtxConfig() {
   return { enabled: false, port: WSJTX_PORT, group: '', follow: true, ...store.getMeta('wsjtx', {}) };
+}
+
+// Phone messages from the computer's text to speech (this station's own):
+//   source  'memory' plays the radio's voice memories T1-T8, 'tts' speaks the message text
+//   output  the sound device wired to the radio (IC-7300: "USB Audio CODEC"), by id and label
+//   ptt     'civ' keys the radio over CI-V while it plays; 'vox' leaves keying to the radio's VOX
+function voiceConfig() {
+  return { source: 'memory', voice: '', rate: 0, volume: 100, outputId: '', outputLabel: '', ptt: 'civ', leadMs: 250, phonetic: true, sectionNames: true, ...store.getMeta('voice', {}) };
+}
+
+function voiceView() {
+  return { ...voiceConfig(), available: Boolean(synth && synth.available), playing: Boolean(speech) };
 }
 
 function macros() {
@@ -233,6 +250,7 @@ function state() {
     operators: operators(),
     network: networkState(),
     rig: rigView(),
+    voice: voiceView(),
     wsjtx: wsjtxView(),
     macros: macros(),
     control: { port: controlServer ? controlServer.port : null, token: authStatus().unlocked ? controlToken() : '' },
@@ -474,10 +492,11 @@ function rigView() {
   return {
     enabled: cfg.enabled, port: cfg.port, baud: cfg.baud, address: cfg.address, wpm: cfg.wpm, follow: cfg.follow, breakIn: cfg.breakIn,
     connected: rigState.connected, freqKhz: rigState.freqHz ? rigState.freqHz / 1000 : null, mode: rigState.mode,
-    error: rigState.error, sending: rigState.sendingUntil > Date.now(),
+    error: rigState.error, sending: rigState.sendingUntil > Date.now() || Boolean(speech && speech.show),
     // What the radio is keying, with each character's end time so the UI can follow along.
-    sendQueue: (rigState.sendQueue || []).filter((e) => e.end > Date.now()).map((e) => {
-      if (e.kind !== 'cw') return { ...e, label: (macros()[e.n - 1] || {}).label || '' };
+    sendQueue: [...(rigState.sendQueue || []), ...(speech && speech.show ? [{ ...speech.show, end: Math.max(speech.show.end, Date.now() + 200) }] : [])].filter((e) => e.end > Date.now()).map((e) => {
+      if (e.kind === 'voice') return { ...e, label: (macros()[e.n - 1] || {}).label || '' };
+      if (e.kind !== 'cw') return e;
       const tl = cwTimeline(e.text);
       const unitMs = 1200 / (Number(e.wpm) || 25);
       return { ...e, text: tl.text, charEnds: tl.ends.map((u) => Math.round(e.start + u * unitMs)) };
@@ -606,13 +625,20 @@ function macroContext(call) {
 async function runMacro(n, call) {
   const m = macros()[n - 1];
   if (!m) throw new Error('No such message');
-  if (!rig || !rigState.connected) throw new Error('No radio connected');
   const group = (MODES.find((x) => x.id === station().mode) || {}).group;
+  // With the radio's VOX doing the keying, synthesized voice needs no radio link.
+  const voxOnly = group === 'PH' && voiceConfig().source === 'tts' && voiceConfig().ptt === 'vox';
+  if (!voxOnly && (!rig || !rigState.connected)) throw new Error('No radio connected');
   if (group === 'CW') {
     const text = fillMacro(m.cw, macroContext(call));
     const ok = await rig.sendCw(text);
     if (!ok) throw new Error('The radio refused the CW: check it is in CW mode');
     return { sent: text, kind: 'cw' };
+  }
+  if (group === 'PH' && voiceConfig().source === 'tts') {
+    const text = spokenText(m.say, macroContext(call), voiceConfig());
+    await speak(text, `F${n} ${m.label}`);
+    return { sent: text, kind: 'say' };
   }
   if (group === 'PH') {
     const ok = await rig.playVoice(n);
@@ -620,6 +646,15 @@ async function runMacro(n, call) {
     return { sent: `T${n}`, kind: 'voice' };
   }
   throw new Error('Messages work in CW and phone modes');
+}
+
+// Speak any text on the air (Stream Deck), with the same fill-ins as messages.
+async function sayText(text) {
+  const cfg = voiceConfig();
+  if (cfg.ptt === 'civ' && (!rig || !rigState.connected)) throw new Error('No radio connected');
+  const words = spokenText(String(text || '').slice(0, 300), macroContext(), cfg);
+  await speak(words, 'Text');
+  return words;
 }
 
 async function sendCwText(text) {
@@ -630,8 +665,78 @@ async function sendCwText(text) {
 }
 
 async function stopRig() {
+  await stopSpeech();
   if (rig && rigState.connected) await rig.stopAll();
   return true;
+}
+
+// ---- synthesized voice ---------------------------------------------------------
+// Render the words, key the radio, have the window play the sound into the
+// radio's USB audio, and unkey when it finishes (or at the latest a few
+// seconds after it should have). A new message replaces one still playing.
+// The window reports playback errors (say, the radio's sound device is
+// unplugged) itself, and the radio is unkeyed at once.
+async function speak(text, label = '', { onAir = true } = {}) {
+  const cfg = voiceConfig();
+  if (!synth || !synth.available) throw new Error('This computer has no text to speech');
+  if (!win || win.isDestroyed()) throw new Error('The logger window is closed');
+  const clip = await synth.synthesize(text, { voice: cfg.voice, rate: cfg.rate });
+  await stopSpeech();
+  const useCiv = onAir && cfg.ptt === 'civ';
+  if (useCiv) {
+    if (!rig || !rigState.connected) throw new Error('No radio connected');
+    if (!(await rig.ptt(true))) throw new Error('The radio refused to transmit');
+  }
+  const id = ++speechSeq;
+  let finish;
+  const done = new Promise((r) => { finish = r; });
+  // Hard limit so a lost "finished" message can never leave the radio keyed.
+  const leadMs = useCiv ? Math.max(0, Math.min(1000, Number(cfg.leadMs) || 0)) : 0;
+  const timer = setTimeout(() => finish({ ok: false, error: 'timeout' }), clip.durationMs + leadMs + 4000);
+  speech = { id, finish, timer, ptt: useCiv };
+  if (leadMs) await new Promise((r) => setTimeout(r, leadMs)); // let the radio switch to transmit
+  if (!speech || speech.id !== id) return { id, stopped: true };
+  if (onAir) speech.show = { kind: 'say', text, label, start: Date.now(), end: Date.now() + clip.durationMs };
+  win.webContents.send('voice:play', { id, audio: clip.audio, sinkId: onAir ? cfg.outputId : '', sinkLabel: onAir ? cfg.outputLabel : '', volume: Math.max(0, Math.min(100, Number(cfg.volume) || 0)) / 100 });
+  sendRigState();
+  // Return as soon as it starts, so the operator can keep typing; unkey when it ends.
+  done.then(() => { if (speech && speech.id === id) return endSpeech(); }).catch(() => {});
+  return { id, durationMs: clip.durationMs };
+}
+
+async function endSpeech() {
+  const s = speech;
+  if (!s) return;
+  speech = null;
+  clearTimeout(s.timer);
+  if (s.ptt && rig && rigState.connected) await rig.ptt(false).catch(() => {});
+  sendRigState();
+}
+
+async function stopSpeech() {
+  const s = speech;
+  if (!s) return;
+  if (win && !win.isDestroyed()) win.webContents.send('voice:stop', { id: s.id });
+  s.finish({ ok: false, error: 'stopped' });
+  await endSpeech();
+}
+
+// Render the messages that will likely be needed next, so pressing the key
+// plays at once (the first render on Windows can take a second).
+function prerenderSpeech(call) {
+  clearTimeout(prerenderTimer);
+  const cfg = voiceConfig();
+  if (cfg.source !== 'tts' || !synth || !synth.available) return;
+  prerenderTimer = setTimeout(async () => {
+    const ctx = macroContext(call);
+    const ms = macros();
+    const which = call ? [5, 6, 3] : [1, 2, 3, 4, 7, 8];
+    for (const n of which) {
+      const m = ms[n - 1];
+      if (!m || !m.say || (!call && /\{CALL\}/i.test(m.say))) continue;
+      await synth.synthesize(spokenText(m.say, ctx, cfg), { voice: cfg.voice, rate: cfg.rate }).catch(() => {});
+    }
+  }, call ? 400 : 50);
 }
 
 function registerIpc() {
@@ -711,10 +816,43 @@ function registerIpc() {
   handle('rig:macro', (n, call) => runMacro(Number(n), call));
   handle('rig:cw', (text) => sendCwText(text));
   handle('rig:stop', () => stopRig());
-  handle('entry:call', (call) => { entryCall = String(call || '').toUpperCase(); return true; });
+  handle('entry:call', (call) => {
+    const next = String(call || '').toUpperCase();
+    if (next !== entryCall && /^[A-Z0-9/]{3,}$/.test(next)) prerenderSpeech(next);
+    entryCall = next;
+    return true;
+  });
+  // Synthesized voice: each station's own setup, no settings password needed.
+  handle('settings:voice', (patch) => {
+    const next = { ...voiceConfig() };
+    if (patch.source !== undefined) next.source = patch.source === 'tts' ? 'tts' : 'memory';
+    if (patch.voice !== undefined) next.voice = String(patch.voice).slice(0, 200);
+    if (patch.rate !== undefined) next.rate = Math.max(-10, Math.min(10, Math.round(Number(patch.rate) || 0)));
+    if (patch.volume !== undefined) next.volume = Math.max(0, Math.min(100, Math.round(Number(patch.volume) || 0)));
+    if (patch.outputId !== undefined) next.outputId = String(patch.outputId).slice(0, 300);
+    if (patch.outputLabel !== undefined) next.outputLabel = String(patch.outputLabel).slice(0, 300);
+    if (patch.ptt !== undefined) next.ptt = patch.ptt === 'vox' ? 'vox' : 'civ';
+    if (patch.leadMs !== undefined) next.leadMs = Math.max(0, Math.min(1000, Math.round(Number(patch.leadMs) || 0)));
+    if (patch.phonetic !== undefined) next.phonetic = Boolean(patch.phonetic);
+    if (patch.sectionNames !== undefined) next.sectionNames = Boolean(patch.sectionNames);
+    store.setMeta('voice', next);
+    prerenderSpeech('');
+    notifyRenderer();
+    return voiceView();
+  });
+  handle('voice:say', (text) => sayText(text));
+  handle('voice:voices', async () => (synth ? synth.voices() : []));
+  handle('voice:done', (id, info) => { if (speech && speech.id === Number(id)) speech.finish(info || { ok: true }); return true; });
+  // Hear a message on this computer's own speakers, without transmitting.
+  handle('voice:preview', async (n) => {
+    const m = macros()[Number(n) - 1];
+    const text = m ? spokenText(m.say, macroContext(), voiceConfig()) : 'This is a test of the voice keyer.';
+    await speak(text, m ? `F${n} ${m.label}` : 'Test', { onAir: false });
+    return text;
+  });
   handle('macros:set', (list) => {
     requireUnlocked();
-    const clean = DEFAULT_MACROS.map((d, i) => ({ key: d.key, label: String(list[i]?.label ?? d.label).slice(0, 12), cw: String(list[i]?.cw ?? d.cw).slice(0, 120), voice: String(list[i]?.voice ?? d.voice).slice(0, 30) }));
+    const clean = DEFAULT_MACROS.map((d, i) => ({ key: d.key, label: String(list[i]?.label ?? d.label).slice(0, 12), cw: String(list[i]?.cw ?? d.cw).slice(0, 120), voice: String(list[i]?.voice ?? d.voice).slice(0, 30), say: String(list[i]?.say ?? d.say).slice(0, 160) }));
     store.setShared('macros', clean);
     changed();
     return clean;
@@ -921,6 +1059,7 @@ app.whenReady().then(() => {
   dbFile = process.env.N4JHC_DB || path.join(app.getPath('userData'), 'n4jhc-log.sqlite');
   store = new LogStore(dbFile);
   store.setEventContext(eventContext);
+  synth = new Synthesizer({ cacheDir: path.join(app.getPath('userData'), 'voice-cache') });
   registerIpc();
   sync = new SyncNode({
     store,
@@ -946,6 +1085,7 @@ app.whenReady().then(() => {
   setTimeout(() => runUpdateCheck().catch(() => {}), 20000);
   setInterval(() => runUpdateCheck().catch(() => {}), UPDATE_EVERY_MS);
   connectRig();
+  prerenderSpeech('');
   applyWsjtx().catch((err) => console.error('wsjtx:', err.message));
   setInterval(() => { if (rigState.sendingUntil && rigState.sendingUntil < Date.now()) { rigState = { ...rigState, sendingUntil: 0, sendQueue: [] }; sendRigState(); } }, 500);
   startControlServer({
@@ -955,6 +1095,7 @@ app.whenReady().then(() => {
       macro: (n) => runMacro(n),
       voice: async (n) => { if (!rig || !rigState.connected) throw new Error('No radio connected'); return rig.playVoice(n); },
       cw: (text) => sendCwText(text),
+      say: (text) => sayText(text),
       stop: () => stopRig(),
       state: () => ({ rig: rigView(), station: station(), call: entryCall }),
     },
@@ -973,7 +1114,9 @@ app.on('window-all-closed', () => {
 app.on('before-quit', () => {
   clearInterval(backupTimer);
   if (uploader) uploader.stop();
+  if (speech && speech.ptt && rig) rig.ptt(false).catch(() => {});
   if (rig) rig.close().catch(() => {});
+  if (synth) synth.close();
   if (wsjtx) wsjtx.stop();
   if (controlServer) controlServer.close();
   if (adminServer) adminServer.close();

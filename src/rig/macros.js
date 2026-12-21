@@ -1,18 +1,20 @@
 'use strict';
 
-// Function-key messages. In CW the text is keyed by the radio; in phone F1-F8
-// play the radio's voice memories T1-T8. Placeholders:
+// Function-key messages. In CW the text is keyed by the radio. In phone F1-F8
+// either play the radio's voice memories T1-T8 or speak the `say` text with
+// the computer's text to speech (Setup › Radio › Phone messages), with calls
+// spelled phonetically. Placeholders:
 //   {MYCALL} our call (the GOTA call on the GOTA station), {MYCLASS}, {MYSECT},
 //   {CALL} the call in the entry line, {OP} the operator.
 const DEFAULT_MACROS = [
-  { key: 'F1', label: 'CQ', cw: 'CQ FD {MYCALL} {MYCALL} FD', voice: 'T1 CQ' },
-  { key: 'F2', label: 'Exch', cw: '{MYCLASS} {MYSECT}', voice: 'T2 Exchange' },
-  { key: 'F3', label: 'TU', cw: 'TU {MYCALL} FD', voice: 'T3 Thanks' },
-  { key: 'F4', label: 'My call', cw: '{MYCALL}', voice: 'T4 My call' },
-  { key: 'F5', label: 'His call', cw: '{CALL}', voice: 'T5' },
-  { key: 'F6', label: 'Call+Exch', cw: '{CALL} {MYCLASS} {MYSECT}', voice: 'T6' },
-  { key: 'F7', label: '?', cw: '?', voice: 'T7' },
-  { key: 'F8', label: 'AGN', cw: 'AGN', voice: 'T8 Again' },
+  { key: 'F1', label: 'CQ', cw: 'CQ FD {MYCALL} {MYCALL} FD', voice: 'T1 CQ', say: 'CQ Field Day, CQ Field Day, {MYCALL}, {MYCALL}, Field Day.' },
+  { key: 'F2', label: 'Exch', cw: '{MYCLASS} {MYSECT}', voice: 'T2 Exchange', say: '{MYCLASS}, {MYSECT}.' },
+  { key: 'F3', label: 'TU', cw: 'TU {MYCALL} FD', voice: 'T3 Thanks', say: 'Thank you. {MYCALL}, Field Day.' },
+  { key: 'F4', label: 'My call', cw: '{MYCALL}', voice: 'T4 My call', say: '{MYCALL}.' },
+  { key: 'F5', label: 'His call', cw: '{CALL}', voice: 'T5', say: '{CALL}' },
+  { key: 'F6', label: 'Call+Exch', cw: '{CALL} {MYCLASS} {MYSECT}', voice: 'T6', say: '{CALL}, you are {MYCLASS}, {MYSECT}.' },
+  { key: 'F7', label: '?', cw: '?', voice: 'T7', say: 'Your call again?' },
+  { key: 'F8', label: 'AGN', cw: 'AGN', voice: 'T8 Again', say: 'Please say again.' },
 ];
 
 function fillMacro(text, ctx) {

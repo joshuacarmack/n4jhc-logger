@@ -15,6 +15,8 @@ class FakeIc7300 extends EventEmitter {
     this.voice = []; // voice memories played
     this.wpmLevel = null;
     this.breakIn = 0x00; // off, as a radio fresh out of the box
+    this.ptt = []; // transmit on (true) / off (false), in order
+    this.transmitting = false;
   }
 
   // The object the rig code gets as its serial port.
@@ -43,6 +45,10 @@ class FakeIc7300 extends EventEmitter {
           else { this.sent.push(f.data.toString('ascii')); this._reply(p, civ.OK); }
           break;
         case 0x28: this.voice.push(f.data[1]); this._reply(p, civ.OK); break;
+        case 0x1c:
+          if (f.data[0] !== 0x00) { this._reply(p, civ.NG); break; }
+          if (f.data.length > 1) { this.transmitting = f.data[1] === 0x01; this.ptt.push(this.transmitting); this._reply(p, civ.OK); } else this._reply(p, 0x1c, 0x00, [this.transmitting ? 1 : 0]);
+          break;
         case 0x16:
           if (f.data[0] !== 0x47) { this._reply(p, civ.NG); break; }
           if (f.data.length > 1) { this.breakIn = f.data[1]; this._reply(p, civ.OK); } else this._reply(p, 0x16, 0x47, [this.breakIn]);

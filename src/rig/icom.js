@@ -2,7 +2,9 @@
 
 // Talks to an Icom radio (IC-7300 and family) over its USB CI-V serial port:
 // reads frequency and mode, keys CW text from the radio's own keyer, sets the
-// keyer speed, and plays the radio's voice memories T1-T8.
+// keyer speed, plays the radio's voice memories T1-T8, and keys the
+// transmitter (PTT) while the logger plays synthesized voice into the radio's
+// USB audio input.
 //
 // Radio setup (IC-7300): Menu > Set > Connectors > CI-V: CI-V USB Port
 // "Unlink from [REMOTE]", CI-V USB Baud Rate 19200 (or Auto), CI-V Address 94h.
@@ -183,9 +185,18 @@ class IcomRig extends EventEmitter {
     return Boolean(r && r.ok);
   }
 
+  // Transmit on or off. For phone audio from the computer the IC-7300 needs
+  // Menu › Set › Connectors › MOD Input › DATA OFF MOD set to USB (or MIC,USB).
+  async ptt(on) {
+    const r = await this._command(civ.CMD.PTT, 0x00, [on ? 0x01 : 0x00]);
+    this.transmitting = Boolean(on && r && r.ok);
+    return Boolean(r && r.ok);
+  }
+
   async stopAll() {
     await this.stopCw();
     await this.playVoice(0);
+    if (this.transmitting) await this.ptt(false);
   }
 }
 
