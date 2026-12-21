@@ -53,6 +53,17 @@
     <div class="scroll contacts"><table id="contacts" class="grid"></table></div>
     <div id="contactsMore" class="more hidden"><button id="cMore">Show 200 more</button> <button id="cAll">Show all</button></div>
 
+    <h2>Edits and deletes <span id="historyCount" class="muted small"></span></h2>
+    <div class="filters">
+      <input id="hText" type="search" placeholder="Find call, section, operator…" aria-label="Find edits and deletes" autocomplete="off" spellcheck="false">
+      <select id="hKind" aria-label="Kind of change"><option value="">Edits and deletes</option><option value="edit">Edits only</option><option value="delete">Deletes only</option><option value="restore">Brought back</option></select>
+      <select id="hStation" aria-label="Station that made the change"><option value="">Changed at any station</option></select>
+      <select id="hOperator" aria-label="Operator who made the change"><option value="">Changed by anyone</option></select>
+      <button id="hClear">Clear</button>
+    </div>
+    <div class="scroll contacts"><table id="history" class="grid"></table></div>
+    <div id="historyMore" class="more hidden"><button id="hMore">Show 200 more</button> <button id="hAll">Show all</button></div>
+
     <h2>Connection mesh <span class="muted small">who can reach whom, round trip time of the last sync pull</span></h2>
     <div class="scroll"><table id="mesh" class="mesh"></table></div>
 

@@ -16,6 +16,9 @@
 //   GET  /api/contacts     this station's copy of the whole log, newest first
 //                         (needs a session; text, band, group, station,
 //                         operator, dupes=1 and limit narrow it)
+//   GET  /api/history      who edited or deleted contacts, newest first
+//                         (needs a session; text, kind, station, operator
+//                         and limit narrow it)
 
 const http = require('node:http');
 const fs = require('node:fs');
@@ -80,7 +83,7 @@ function summarize(self, peerStatuses) {
   return { at: Date.now(), viewer: self.id, union, totalChanges: Object.values(union).reduce((a, b) => a + b, 0), stations };
 }
 
-function startAdminServer({ port = 47813, host = '0.0.0.0', sync, localStatus, contacts, checkPassword, staticDir }) {
+function startAdminServer({ port = 47813, host = '0.0.0.0', sync, localStatus, contacts, history, checkPassword, staticDir }) {
   const sessions = new Map(); // token -> expires
   const failures = new Map(); // ip -> [times]
   const loginLog = []; // recent login attempts, for the security panel
@@ -171,6 +174,13 @@ function startAdminServer({ port = 47813, host = '0.0.0.0', sync, localStatus, c
         const get = (k) => (p.get(k) || '').slice(0, 100);
         const limit = Math.min(MAX_CONTACTS, Math.max(1, Math.floor(Number(p.get('limit'))) || 200));
         return send(200, { ok: true, value: contacts({ text: get('text'), band: get('band'), group: get('group'), station: get('station'), operator: get('operator'), dupesOnly: p.get('dupes') === '1', limit }) });
+      }
+      if (req.method === 'GET' && url.pathname === '/api/history') {
+        if (!sessionOk(req)) return send(401, { ok: false, error: 'Log in first' });
+        const p = url.searchParams;
+        const get = (k) => (p.get(k) || '').slice(0, 100);
+        const limit = Math.min(MAX_CONTACTS, Math.max(1, Math.floor(Number(p.get('limit'))) || 200));
+        return send(200, { ok: true, value: history({ text: get('text'), kind: get('kind'), station: get('station'), operator: get('operator'), limit }) });
       }
       return send(404, { ok: false, error: 'Not found' });
     } catch (err) {

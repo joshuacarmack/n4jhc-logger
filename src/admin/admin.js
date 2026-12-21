@@ -1,6 +1,6 @@
 'use strict';
 
-// N4JHC Logger network admin page. Read-only: it only ever GETs /api/status and /api/contacts.
+// N4JHC Logger network admin page. Read-only: it only ever GETs /api/status, /api/contacts and /api/history.
 
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -67,7 +67,7 @@ $('loginForm').addEventListener('submit', async (e) => {
     poll();
   } catch { $('loginMsg').textContent = 'Could not reach the station'; }
 });
-$('btnLogout').addEventListener('click', async () => { await fetch('api/logout', { method: 'POST' }).catch(() => {}); data = null; resetContacts(); showLogin(); });
+$('btnLogout').addEventListener('click', async () => { await fetch('api/logout', { method: 'POST' }).catch(() => {}); data = null; resetContacts(); resetHistory(); showLogin(); });
 $('btnPause').addEventListener('click', () => { paused = !paused; $('btnPause').textContent = paused ? 'Resume' : 'Pause'; if (!paused) poll(); });
 
 // ---- polling -----------------------------------------------------------------
@@ -143,6 +143,7 @@ function render() {
   renderEvents(d);
   // The log is fetched only when it changed, not on every refresh.
   if (logVersion(d) !== contactsFor) loadContacts();
+  if (logVersion(d) !== historyFor) loadHistory();
 }
 
 function tile(label, value, sub, cls = '') {
@@ -318,6 +319,78 @@ for (const id of ['cBand', 'cGroup', 'cStation', 'cOperator', 'cDupes']) $(id).a
 $('cClear').addEventListener('click', () => { for (const id of CONTACT_FILTERS) $(id).value = ''; $('cDupes').checked = false; filterContacts(); });
 $('cMore').addEventListener('click', () => { contactsLimit += PAGE; loadContacts(); });
 $('cAll').addEventListener('click', () => { contactsLimit = ALL; loadContacts(); });
+
+// ---- edits and deletes -----------------------------------------------------------
+let historyFor = null; // log version the shown history belongs to
+let historyLimit = PAGE;
+let historyReq = 0;
+const HISTORY_FILTERS = ['hText', 'hKind', 'hStation', 'hOperator'];
+const KINDS = { edit: ['Edited', ''], delete: ['Deleted', 'del'], restore: ['Brought back', ''] };
+
+function resetHistory() {
+  historyReq += 1;
+  historyFor = null;
+  historyLimit = PAGE;
+  $('history').innerHTML = '';
+  $('historyCount').textContent = '';
+  $('historyMore').classList.add('hidden');
+}
+
+async function loadHistory() {
+  if (!data) return;
+  historyFor = logVersion(data);
+  const req = ++historyReq;
+  const p = new URLSearchParams({ text: $('hText').value, kind: $('hKind').value, station: $('hStation').value, operator: $('hOperator').value, limit: historyLimit });
+  try {
+    const r = await fetch(`api/history?${p}`, { cache: 'no-store' });
+    if (req !== historyReq) return; // a newer search is on its way
+    if (r.status === 401) { showLogin(); return; }
+    const j = await r.json();
+    if (req !== historyReq) return;
+    if (!j.ok) throw new Error(j.error);
+    renderHistory(j.value);
+  } catch {
+    if (req !== historyReq) return;
+    historyFor = null; // try again on the next refresh
+    $('historyCount').innerHTML = '<span class="bad">✗ Could not load the edits, trying again</span>';
+  }
+}
+
+const utcStamp = (ms) => `${utcDay(ms)} ${utcTime(ms)}`;
+
+function changeText(e) {
+  if (e.kind === 'delete') {
+    return `<span class="muted">was</span> <span class="mono">${esc([e.class, e.section || e.state].filter(Boolean).join(' '))}</span> ${esc(e.band)} ${esc(e.mode)}`;
+  }
+  const show = (f, v) => (v === '' ? '<span class="muted">(blank)</span>' : `<span class="mono">${esc(f.field === 'ts_epoch' ? utcStamp(v) : f.field === 'freq_khz' ? Number(v).toFixed(1) : v)}</span>`);
+  const list = e.fields.map((f) => `<div>${esc(f.label)}: ${show(f, f.from)} → <strong>${show(f, f.to)}</strong></div>`).join('');
+  return e.kind === 'restore' ? `<div class="muted">An edit saved after the delete put it back</div>${list}` : list;
+}
+
+function renderHistory(h) {
+  fillChoices('hStation', 'Changed at any station', h.choices.stations);
+  fillChoices('hOperator', 'Changed by anyone', h.choices.operators);
+  const counts = h.matched === h.total ? `${num(h.total)} in this log` : `${num(h.matched)} of ${num(h.total)} match`;
+  $('historyCount').textContent = `${counts}${h.rows.length < h.matched ? `, newest ${num(h.rows.length)} shown` : h.total ? ', newest first' : ''}`;
+  $('history').innerHTML = `<thead><tr><th>Changed (UTC)</th><th>Contact</th><th>What</th><th>Change</th><th>Changed by</th><th>At station</th><th>First logged</th></tr></thead><tbody>${h.rows.map((e) => `
+    <tr><td class="mono"><span class="muted">${esc(utcDay(e.at))}</span> ${esc(utcTime(e.at))}</td>
+    <td class="mono"><span class="name">${esc(e.call)}</span></td>
+    <td><span class="badge kind ${KINDS[e.kind][1]}">${KINDS[e.kind][0]}</span></td>
+    <td class="change">${changeText(e)}</td>
+    <td>${e.by ? `<span class="mono">${esc(e.by)}</span>` : `<span class="muted">${e.known ? 'nobody signed in' : 'not recorded'}</span>`}</td>
+    <td>${esc(e.station) || '<span class="muted">(unnamed)</span>'}</td>
+    <td><span class="mono">${esc(utcStamp(e.logged_at))}</span> <span class="muted">${esc([e.logged_by, e.logged_station].filter(Boolean).join(', '))}</span></td></tr>`).join('')
+    || `<tr><td colspan="7" class="muted">${h.total ? 'No edits or deletes match.' : 'No contact has been edited or deleted.'}</td></tr>`}</tbody>`;
+  $('historyMore').classList.toggle('hidden', h.rows.length >= h.matched || historyLimit >= ALL);
+}
+
+let findEditTimer = null;
+function filterHistory() { clearTimeout(findEditTimer); historyLimit = PAGE; loadHistory(); }
+$('hText').addEventListener('input', () => { clearTimeout(findEditTimer); findEditTimer = setTimeout(filterHistory, 200); });
+for (const id of ['hKind', 'hStation', 'hOperator']) $(id).addEventListener('change', filterHistory);
+$('hClear').addEventListener('click', () => { for (const id of HISTORY_FILTERS) $(id).value = ''; filterHistory(); });
+$('hMore').addEventListener('click', () => { historyLimit += PAGE; loadHistory(); });
+$('hAll').addEventListener('click', () => { historyLimit = ALL; loadHistory(); });
 
 function renderMesh(d) {
   const st = d.stations;
