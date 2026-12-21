@@ -72,7 +72,9 @@ function renderHeader() {
   $('stationSummary').textContent = `${wfd ? `WFD ${event.year} · ` : ''}${station.name || 'Unnamed station'} · ${wfd && station.role === 'gota' ? 'Main' : role}`;
   renderOperator();
   const sc = stats.score;
-  $('scoreSummary').innerHTML = `QSOs <b>${sc.qsos}</b> · Score <b>${sc.total}</b> · <span title="QSOs in the last 10 minutes x 6, and in the last 60 minutes">Rate <b>${stats.rate.perHourFrom10}</b>/h (${stats.rate.last60} last hr)</span>`;
+  $('scoreSummary').innerHTML = `<div class="stat"><span>QSOs</span><b>${sc.qsos}</b></div>`
+    + `<div class="stat"><span>Score</span><b>${sc.total}</b></div>`
+    + `<div class="stat" title="QSOs in the last 10 minutes x 6, and in the last 60 minutes"><span>Rate /h</span><b>${stats.rate.perHourFrom10}</b><i>${stats.rate.last60} last hr</i></div>`;
 }
 
 function renderParked() {
