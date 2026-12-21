@@ -16,8 +16,9 @@ async function ingest(events, secret = SECRET) {
   return { status: r.status, body: await r.json() };
 }
 const stats = async () => (await fetch(`${URL_}/api/stats?event=${EV}`)).json();
+// ids are unique per run, so the test also passes on a database an earlier run has used
 const qso = (id, rev, extra = {}) => ({ op: 'upsert', qso: {
-  id, rev, event: EV, call: 'W1AW', band: '20m', mode: 'CW', operator: 'N4JHC', section: 'CT',
+  id: `${EV}-${id}`, rev, event: EV, call: 'W1AW', band: '20m', mode: 'CW', operator: 'N4JHC', section: 'CT',
   ts: '2027-06-27 18:00:00', ts_epoch: 1814205600, points: 2, station: 'cw-1', class: '3A', ...extra } });
 
 assert.equal((await ingest([], 'wrong')).status, 401, 'bad secret rejected');
@@ -46,7 +47,7 @@ assert.equal(s.total, 2, 'dupe excluded');
 assert.deepEqual(s.sectionsWorked, ['EMA'], 'invalid section filtered');
 
 // tombstone: delete at rev 3, then a lagging station re-sends rev 2 -> stays deleted
-await ingest([{ op: 'delete', id: 'a', rev: 3, event: EV }]);
+await ingest([{ op: 'delete', id: `${EV}-a`, rev: 3, event: EV }]);
 await ingest([qso('a', 2, { section: 'EMA' })]);
 s = await stats();
 assert.equal(s.total, 1, 'deleted QSO not revived by stale upsert');
@@ -82,14 +83,14 @@ assert.equal((await fetch(URL_ + '/geo/mexico.geojson')).status, 200, 'Mexico sh
 // Special event: states instead of sections, no score
 const SEV = 'SE-' + EV;
 await ingest([{ op: 'event', event: { id: SEV, contest: 'GENERAL', contest_name: 'Race Day', call: 'W4T', power_mult: 1, bonus: 0 } },
-              ...['TN', 'TN', 'France', ''].map((section, i) => ({ op: 'upsert', qso: { ...qso(`${EV}-s${i}`, 1).qso, event: SEV, section, points: 0, class: '' } }))]);
+              ...['TN', 'TN', 'France', ''].map((section, i) => ({ op: 'upsert', qso: { ...qso(`s${i}`, 1).qso, event: SEV, section, points: 0, class: '' } }))]);
 const se = await (await fetch(`${URL_}/api/stats?event=${SEV}`)).json();
 assert.equal(se.contest, 'GENERAL');
 assert.equal(se.contestName, 'Race Day');
 assert.equal(se.total, 4);
 assert.equal(se.score, null, 'no score');
 assert.deepEqual(se.sectionsWorked, []);
-assert.deepEqual(se.states, [{ state: 'France', count: 1 }, { state: 'TN', count: 2 }]);
+assert.deepEqual(se.states, [{ state: 'FRANCE', count: 1 }, { state: 'TN', count: 2 }]);
 // put the current event back so later runs start clean
 await ingest([{ op: 'event', event: { id: EV, call: 'W4TRC', power_mult: 2, bonus: 100 } }]);
 

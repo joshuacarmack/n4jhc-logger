@@ -67,7 +67,7 @@ instead of bonus lines, hides GOTA, and adds Mexico (MX) to the sections grid an
 ## Special events
 
 The logger uploads a special event as event `SE-<NAME>-<TAIL>` with `contest: "GENERAL"` and the event's
-name in `contest_name`. Each QSO's `section` carries the state or province code, or a country as typed.
+name in `contest_name`. Each QSO's `section` carries the state or province code, or a country.
 `/api/stats` then returns `states: [{state, count}]`, an empty `sectionsWorked` and a null `score`, and the
 page shows states instead of sections and no score, points or bonuses. No migration is needed. Names, cities
 and notes are never uploaded, and the logger's everyday General log is not uploaded at all.

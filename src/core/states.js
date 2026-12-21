@@ -1,7 +1,8 @@
 'use strict';
 
 // US states and Canadian provinces for general logging, as ADIF's STATE field
-// spells them. Anything else typed in the State box (a country, say) is kept as typed.
+// spells them. Anything else typed in the State box (a country, say) is kept in capitals,
+// so "France" and "france" count as one.
 const US = [
   ['AL', 'Alabama'], ['AK', 'Alaska'], ['AZ', 'Arizona'], ['AR', 'Arkansas'], ['CA', 'California'], ['CO', 'Colorado'],
   ['CT', 'Connecticut'], ['DE', 'Delaware'], ['DC', 'District of Columbia'], ['FL', 'Florida'], ['GA', 'Georgia'], ['HI', 'Hawaii'],
@@ -27,11 +28,10 @@ function isState(code) {
   return CODES.has(code);
 }
 
-// "tn" and "Tennessee" both give "TN"; other text comes back as typed.
+// "tn" and "Tennessee" both give "TN"; other text comes back in capitals.
 function normalizeState(text) {
-  const t = String(text || '').trim();
-  const up = t.toUpperCase();
-  return CODES.has(up) ? up : byName.get(up) || t;
+  const up = String(text || '').trim().toUpperCase();
+  return byName.get(up) || up;
 }
 
 module.exports = { STATE_GROUPS, isState, normalizeState };

@@ -46,7 +46,7 @@ test('only the call is needed; details are tidied and checked', () => {
   assert.throws(() => s.logQso({ call: 'W5XYZ', band: '20m', mode: 'CW', rst_sent: 'loud' }), (e) => e.field === 'rst_sent');
   const ed = s.updateQso(q.id, { qth: 'Waco' });
   assert.deepEqual([ed.qth, ed.name, ed.rst_sent], ['Waco', 'Bob Smith', '599']);
-  assert.equal(normalizeState('France'), 'France');
+  assert.equal(normalizeState(' france'), 'FRANCE');
 });
 
 test('each event has its own log, and contests still refuse the extra bands', () => {
@@ -71,7 +71,7 @@ test('no dupes and no score: a repeat contact counts and shows who they were', (
   assert.equal(chk.last.name, 'Ann');
   const st = buildStats(s.allQsos(), RACE);
   assert.deepEqual([st.score.qsos, st.score.total, st.score.dupes], [3, null, 0]);
-  assert.deepEqual(st.states, { CT: 2, France: 1 });
+  assert.deepEqual(st.states, { CT: 2, FRANCE: 1 });
   assert.deepEqual(st.sectionsWorked, []);
   assert.ok(s.recent().every((q) => !q.dupe));
   assert.equal(listContacts(s.allQsos(), { text: 'ann' }).matched, 2);
@@ -84,7 +84,7 @@ test('ADIF carries the contact details and no contest fields', () => {
   const [a, b] = toAdif(s.allQsos(), RACE).split('<EOH>')[1].trim().split('\n');
   for (const f of ['<STATION_CALLSIGN:3>W4T', '<RST_SENT:2>59', '<RST_RCVD:2>57', '<NAME:3>Ann', '<QTH:8>Hartford', '<STATE:2>CT', '<COMMENT:14>QSL via bureau', '<APP_N4JHC_EVENT:8>Race Day']) assert.ok(a.includes(f), f);
   assert.doesNotMatch(a, /CONTEST_ID|CLASS|ARRL_SECT|SRX_STRING/);
-  assert.match(b, /<BAND:3>30m .*<QTH:13>Paris, France/);
+  assert.match(b, /<BAND:3>30m .*<QTH:13>Paris, FRANCE/);
   assert.doesNotMatch(b, /<STATE/);
 });
 
