@@ -14,6 +14,7 @@ bump `version` in package.json to match, and run the release workflow.
 - Each message has a new Spoken text, shared like the CW text. "Hear F1 on this computer" plays it on the speakers without transmitting.
 - Enter sends messages now works in phone too when synthesized voice is on, and the Keyer tab has a box to say any text. Stream Deck: `/api/say?text=…`.
 - The radio's voice memories T1–T8 still work as before and stay the default.
+- Natural voices for the voice keyer: eleven lifelike voices (Ryan, Lessac, Joe, John, Amy, Alan and more) that sound like a person, not a robot. Each downloads once per station (about 67 MB) in Setup › Radio › Phone messages › Natural voices, then works with no internet. Download them at home before Field Day. The first one you download becomes the station's voice.
 
 ## 0.1.5 - 2026-12-20
 

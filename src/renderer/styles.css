@@ -269,3 +269,7 @@ table.matrix tr.mine td { font-weight: 700; background: var(--tab-active); }
 .updatebar .msg { flex: 1; }
 .updatebar .notes { flex-basis: 100%; }
 .updatebar .notes ul { margin: 4px 0 2px; padding-left: 20px; }
+
+/* natural voice list */
+table.voices { border-collapse: collapse; width: 100%; margin: 4px 0 10px; }
+table.voices td { padding: 4px 8px; border-bottom: 1px solid var(--line-soft); }

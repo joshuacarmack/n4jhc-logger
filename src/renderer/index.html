@@ -197,6 +197,11 @@
             <label>Transmit<select id="vPtt"><option value="civ">Key the radio over CI-V (recommended)</option><option value="vox">Don't key: the radio's VOX does it</option></select></label>
             <label>Wait after keying (ms)<input id="vLead" type="number" min="0" max="1000" step="50"></label>
           </div>
+          <div id="vNeural">
+            <h4>Natural voices</h4>
+            <p class="muted small">Much more lifelike than the computer's built-in voices. Each one downloads once (about 67 MB), then works with no internet. <b>Download them at home before Field Day</b>, on every station that will use one.</p>
+            <table class="voices"><tbody id="vNeuralList"></tbody></table>
+          </div>
           <p><label class="inline"><input type="checkbox" id="vPhonetic"> Spell calls phonetically (Whiskey Four Tango…)</label>
             <label class="inline"><input type="checkbox" id="vSectNames"> Say section names (Tennessee, not Tango November)</label></p>
           <p><button id="vPreview">Hear F1 on this computer</button> <button id="vPreview6">Hear F6</button> <button id="vRefreshDev">Refresh sound devices</button> <span id="vState" class="muted"></span></p>

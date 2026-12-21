@@ -21,6 +21,7 @@ const { Uploader } = require('../net/uploader');
 const { IcomRig, listPorts } = require('../rig/icom');
 const { DEFAULT_MACROS, fillMacro } = require('../rig/macros');
 const { Synthesizer, spokenText } = require('../rig/speech');
+const { NeuralVoices } = require('../rig/neural-voices');
 const { loggerMode, cwTimeline } = require('../rig/civ');
 const { bandForFreq } = require('../core/bandplan');
 const { startControlServer } = require('./control-server');
@@ -93,7 +94,11 @@ function voiceConfig() {
 }
 
 function voiceView() {
-  return { ...voiceConfig(), available: Boolean(synth && synth.available), playing: Boolean(speech) };
+  const neural = synth && synth.neural;
+  return {
+    ...voiceConfig(), available: Boolean(synth && synth.available), playing: Boolean(speech),
+    neuralAvailable: Boolean(neural && neural.available), neural: neural ? neural.list() : [],
+  };
 }
 
 function macros() {
@@ -841,7 +846,34 @@ function registerIpc() {
     return voiceView();
   });
   handle('voice:say', (text) => sayText(text));
-  handle('voice:voices', async () => (synth ? synth.voices() : []));
+  handle('voice:voices', async () => (synth ? synth.voices().catch(() => []) : []));
+  // Natural (neural) voices: downloaded once per station, then offline.
+  handle('voice:neuralDownload', (id) => {
+    const neural = synth && synth.neural;
+    if (!neural || !neural.available) throw new Error('Natural voices are not available on this computer');
+    let lastSent = 0;
+    neural.download(String(id), (p) => {
+      const now = Date.now();
+      if (!p.done && !p.error && now - lastSent < 500) return;
+      lastSent = now;
+      if (p.done && !voiceConfig().voice.startsWith('neural:')) {
+        // The first natural voice downloaded becomes this station's voice.
+        store.setMeta('voice', { ...voiceConfig(), voice: `neural:${id}` });
+        prerenderSpeech('');
+      }
+      notifyRenderer();
+    }).catch(() => {});
+    notifyRenderer();
+    return true;
+  });
+  handle('voice:neuralRemove', (id) => {
+    const neural = synth && synth.neural;
+    if (!neural) return false;
+    neural.remove(String(id));
+    if (voiceConfig().voice === `neural:${id}`) store.setMeta('voice', { ...voiceConfig(), voice: '' });
+    notifyRenderer();
+    return true;
+  });
   handle('voice:done', (id, info) => { if (speech && speech.id === Number(id)) speech.finish(info || { ok: true }); return true; });
   // Hear a message on this computer's own speakers, without transmitting.
   handle('voice:preview', async (n) => {
@@ -1059,7 +1091,7 @@ app.whenReady().then(() => {
   dbFile = process.env.N4JHC_DB || path.join(app.getPath('userData'), 'n4jhc-log.sqlite');
   store = new LogStore(dbFile);
   store.setEventContext(eventContext);
-  synth = new Synthesizer({ cacheDir: path.join(app.getPath('userData'), 'voice-cache') });
+  synth = new Synthesizer({ cacheDir: path.join(app.getPath('userData'), 'voice-cache'), neural: new NeuralVoices({ dir: path.join(app.getPath('userData'), 'voices') }) });
   registerIpc();
   sync = new SyncNode({
     store,

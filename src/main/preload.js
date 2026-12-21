@@ -49,6 +49,8 @@ contextBridge.exposeInMainWorld('logger', {
   voicePreview: call('voice:preview'),
   voiceDone: call('voice:done'),
   voiceSay: call('voice:say'),
+  neuralDownload: call('voice:neuralDownload'),
+  neuralRemove: call('voice:neuralRemove'),
   onVoicePlay: (fn) => ipcRenderer.on('voice:play', (_e, msg) => fn(msg)),
   onVoiceStop: (fn) => ipcRenderer.on('voice:stop', (_e, msg) => fn(msg)),
   setBonusNote: call('bonus:note'),
