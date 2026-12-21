@@ -10,6 +10,8 @@ bump `version` in package.json to match, and run the release workflow.
 
 ## Unreleased
 
+## 0.1.6 - 2026-12-20
+
 - Synthesized voice for phone: F1–F8 can speak CQ, the exchange and the other messages with the computer's own voice instead of the radio's voice memories, so nobody has to record T1–T8. Calls are spelled phonetically (KE4ABC is "Kilo Echo Four Alpha Bravo Charlie") and the section is said by name. Works with no internet. Turn it on in Setup › Radio › Phone messages, pick the radio's sound device (USB Audio CODEC) and set the IC-7300's DATA OFF MOD to MIC,USB. The logger keys the radio while it talks and unkeys when done; Esc stops it.
 - Each message has a new Spoken text, shared like the CW text. "Hear F1 on this computer" plays it on the speakers without transmitting.
 - Enter sends messages now works in phone too when synthesized voice is on, and the Keyer tab has a box to say any text. Stream Deck: `/api/say?text=…`.
