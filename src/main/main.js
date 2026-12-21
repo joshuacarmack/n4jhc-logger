@@ -31,6 +31,7 @@ const { startControlServer } = require('./control-server');
 const { checkForUpdate, REPO } = require('./update-check');
 const APP_VERSION = require('../../package.json').version;
 const { listContacts, matchesText } = require('../core/contacts');
+const { listHistory } = require('../core/history');
 const { startAdminServer } = require('../net/admin-server');
 const { WsjtxListener, DEFAULT_PORT: WSJTX_PORT, SPECIAL_OPS, FIELD_DAY_OP } = require('../rig/wsjtx');
 const { logWsjtxQso } = require('../rig/wsjtx-log');
@@ -509,6 +510,7 @@ async function applyAdminServer() {
         sync,
         localStatus,
         contacts: (filter) => listContacts(store.allQsos(), filter),
+        history: (filter) => listHistory(store.history(), filter),
         checkPassword: checkAdminPassword,
         staticDir: path.join(ROOT, 'src', 'admin'),
       });
@@ -835,7 +837,7 @@ function registerIpc() {
     return q;
   });
   handle('qso:update', (id, patch) => { const q = store.updateQso(id, patch, station()); changed(); return q; });
-  handle('qso:delete', (id) => { const ok = store.deleteQso(id); changed(); return ok; });
+  handle('qso:delete', (id) => { const ok = store.deleteQso(id, station()); changed(); return ok; });
 
   handle('settings:network', async (patch) => {
     requireUnlocked();

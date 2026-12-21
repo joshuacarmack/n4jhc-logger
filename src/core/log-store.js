@@ -8,6 +8,7 @@ const { resolveSection } = require('./sections');
 const { parseClass } = require('./rules');
 const { findDupes } = require('./scoring');
 const { normalizeState } = require('./states');
+const { buildHistory } = require('./history');
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
@@ -262,6 +263,12 @@ class LogStore {
     return change;
   }
 
+  // Who made an edit or delete: the operator signed in, and the station. Kept in
+  // the change itself, so it syncs, and passes through older versions untouched.
+  _by(station) {
+    return { operator: normalizeCall(station.operator || ''), station: String(station.name || '') };
+  }
+
   logQso(input, station = {}) {
     const q = this.normalizeInput(input, station);
     const id = crypto.randomUUID();
@@ -279,14 +286,14 @@ class LogStore {
     q.station_name = cur.station_name;
     if (patch.operator === undefined) q.operator = cur.operator;
     if (patch.role === undefined) q.role = cur.role;
-    this._record('upsert', id, { id, ...q });
+    this._record('upsert', id, { id, ...q, by: this._by(station) });
     return this.getQso(id);
   }
 
-  deleteQso(id) {
+  deleteQso(id, station = {}) {
     const cur = this.getQso(id);
     if (!cur || cur.deleted) return false;
-    this._record('delete', id, { id });
+    this._record('delete', id, { id, by: this._by(station) });
     return true;
   }
 
@@ -386,6 +393,19 @@ class LogStore {
     const ev = allEvents ? { sql: '', params: [] } : this._eventWhere();
     const where = includeDeleted ? "call <> ''" : 'deleted = 0';
     return this.db.prepare(`SELECT * FROM qsos WHERE ${where}${ev.sql} ORDER BY ts_epoch, id`).all(...ev.params).map((r) => this._row(r));
+  }
+
+  // Every edit and delete of the current event's contacts, oldest first.
+  history() {
+    const changes = this.db.prepare(`SELECT id, origin, version, op, qso_id, body FROM changes WHERE qso_id IN
+                                     (SELECT qso_id FROM changes GROUP BY qso_id HAVING COUNT(*) > 1)`).all()
+      .map((r) => ({ ...r, body: JSON.parse(r.body) }));
+    const stationNames = Object.fromEntries(this.db.prepare("SELECT station_id, station_name FROM qsos WHERE station_name <> '' ORDER BY ts_epoch").all()
+      .map((r) => [r.station_id, r.station_name]));
+    const ctx = this._ctx();
+    const id = ctx && ctx.id;
+    const inEvent = (event) => !id || event === id || (event === '' && id.startsWith('FD'));
+    return buildHistory(changes, { stationNames, inEvent });
   }
 
   // QSO counts per event, for Setup.

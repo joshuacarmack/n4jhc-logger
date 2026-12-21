@@ -74,6 +74,9 @@ table.grid tr.self td:first-child { box-shadow: inset 4px 0 0 var(--accent); }
 .contacts td { white-space: nowrap; }
 .contacts tr.dupe { background: var(--warn-bg); }
 .badge.dupe { color: var(--warn); border-color: var(--warn); }
+.contacts td.change { white-space: normal; min-width: 220px; }
+.badge.kind { font-size: 12px; margin-left: 0; color: inherit; }
+.badge.kind.del { color: var(--bad); border-color: var(--bad); }
 .more { margin-top: 8px; }
 
 table.mesh { border-collapse: collapse; font-size: 14px; }

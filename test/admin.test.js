@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { listContacts } = require('../src/core/contacts');
+const { listHistory } = require('../src/core/history');
 const { LogStore } = require('../src/core/log-store');
 const { SyncNode } = require('../src/net/sync-node');
 const { startAdminServer, summarize } = require('../src/net/admin-server');
@@ -37,6 +38,7 @@ test('admin page: login, every station in one status, refused keys counted', asy
     port: 0, host: '127.0.0.1', sync: a.node,
     localStatus: () => ({ id: a.store.stationId, vector: a.store.syncVector(), station: { name: 'A' }, sync: a.node.adminStats(), log: { qsos: a.store.allQsos().length } }),
     contacts: (filter) => listContacts(a.store.allQsos(), filter),
+    history: (filter) => listHistory(a.store.history(), filter),
     checkPassword: (pw) => (pw === 'secret' ? { ok: true } : { ok: false, reason: 'Wrong password' }),
     staticDir: path.join(__dirname, '..', 'src', 'admin'),
   });
@@ -51,6 +53,7 @@ test('admin page: login, every station in one status, refused keys counted', asy
     assert.match(page.headers.get('content-security-policy'), /script-src 'self'/);
     assert.equal((await fetch(`${base}/api/status`)).status, 401);
     assert.equal((await fetch(`${base}/api/contacts`)).status, 401);
+    assert.equal((await fetch(`${base}/api/history`)).status, 401);
 
     const bad = await fetch(`${base}/api/login`, { method: 'POST', body: JSON.stringify({ password: 'nope' }) });
     assert.equal(bad.status, 403);
@@ -79,6 +82,12 @@ test('admin page: login, every station in one status, refused keys counted', asy
     // A contact logged on B is listed on A's page.
     const list = await (await fetch(`${base}/api/contacts?text=k1a&band=20m`, { headers: { cookie } })).json();
     assert.deepEqual(list.value.rows.map((q) => q.call), ['K1AAA']);
+
+    // B deletes it: A's page says who did it, and where.
+    b.store.deleteQso(b.store.allQsos()[0].id, { name: 'B', operator: 'N4JHC' });
+    assert.ok(await until(() => a.store.allQsos().length === 0));
+    const edits = await (await fetch(`${base}/api/history?kind=delete`, { headers: { cookie } })).json();
+    assert.deepEqual(edits.value.rows.map((e) => [e.call, e.kind, e.by, e.station]), [['K1AAA', 'delete', 'N4JHC', 'B']]);
 
     // Too many wrong passwords from one address are slowed down.
     for (let i = 0; i < 5; i++) await fetch(`${base}/api/login`, { method: 'POST', body: JSON.stringify({ password: 'x' }) });
