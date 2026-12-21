@@ -89,6 +89,46 @@ const WINTER_FIELD_DAY = {
   },
 };
 
+// General logging and special event stations: no scoring, no dupes, no fixed
+// exchange. Each special event is a separate log with its own name and callsign.
+const GENERAL = {
+  contest: 'GENERAL',
+  name: 'General log',
+  scoring: 'none',
+  classLetters: '',
+  classHelp: '',
+  extraSections: [],
+  bannedModes: [],
+  contestId: '',
+  adifContestId: '',
+  pointsByModeGroup: { PH: 0, CW: 0, DG: 0 },
+  power: [{ id: 'low', label: 'Not used', multiplier: 1, cabrillo: 'LOW' }],
+  gotaBonusPerQso: 0,
+  bonuses: [],
+};
+const GENERAL_ID = 'GENERAL'; // the everyday log that is always there
+
+function isGeneral(ev) {
+  return Boolean(ev) && ev.contest === 'GENERAL';
+}
+
+// The everyday log is nobody else's business; special events have a public board.
+function isPublic(ev) {
+  return eventIdFor(ev) !== GENERAL_ID;
+}
+
+// Is this QSO event id (qsos.event) a general or special event log?
+function isGeneralId(id) {
+  return id === GENERAL_ID || String(id || '').startsWith('SE-');
+}
+
+// An id for a new special event: readable, and unique through its random tail.
+// The dashboard takes ids of up to 32 of A-Z, 0-9, _ and -.
+function specialEventId(name, tail) {
+  const slug = String(name || '').toUpperCase().replace(/[^A-Z0-9]+/g, '-').slice(0, 20).replace(/^-+|-+$/g, '');
+  return ['SE', slug, String(tail).toUpperCase()].filter(Boolean).join('-');
+}
+
 const DEFAULT_YEAR = 2026;
 const CONTESTS = { 'ARRL-FD': FIELD_DAY, WFD: WINTER_FIELD_DAY };
 
@@ -102,6 +142,7 @@ const EVENT_CHOICES = [
 // rulesFor(event) or rulesFor(year) (ARRL Field Day).
 function rulesFor(arg) {
   const ev = arg && typeof arg === 'object' ? arg : { year: arg };
+  if (isGeneral(ev)) return { ...GENERAL, name: ev.name || GENERAL.name };
   const table = CONTESTS[ev.contest] || FIELD_DAY;
   if (table[ev.year]) return table[ev.year];
   if (table === FIELD_DAY) return FIELD_DAY[DEFAULT_YEAR];
@@ -109,8 +150,9 @@ function rulesFor(arg) {
   return table[years[0]];
 }
 
-// The id QSOs and the dashboard use for an event: FD2027, WFD2027.
+// The id QSOs and the dashboard use for an event: FD2027, WFD2027, SE-RACE-DAY-1A2B.
 function eventIdFor(ev = {}) {
+  if (isGeneral(ev)) return ev.special || GENERAL_ID;
   return `${ev.contest === 'WFD' ? 'WFD' : 'FD'}${ev.year || DEFAULT_YEAR}`;
 }
 
@@ -122,4 +164,4 @@ function parseClass(text, letters = 'ABCDEF') {
   return { transmitters: Number(m[1]), letter: m[2], text: m[1] + m[2] };
 }
 
-module.exports = { FIELD_DAY, WINTER_FIELD_DAY, DEFAULT_YEAR, EVENT_CHOICES, rulesFor, eventIdFor, parseClass };
+module.exports = { FIELD_DAY, WINTER_FIELD_DAY, DEFAULT_YEAR, EVENT_CHOICES, GENERAL_ID, isGeneral, isGeneralId, isPublic, specialEventId, rulesFor, eventIdFor, parseClass };

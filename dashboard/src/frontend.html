@@ -293,9 +293,9 @@ nav {
     </div>
     <div class="stat-card">
       <div class="val yellow" id="sec-count">—</div>
-      <div class="lbl">Sections worked</div>
+      <div class="lbl" id="sec-lbl">Sections worked</div>
     </div>
-    <div class="stat-card">
+    <div class="stat-card" id="score-card">
       <div class="val" id="score" style="color:#a78bfa">—</div>
       <div class="lbl">Claimed score</div>
     </div>
@@ -327,7 +327,7 @@ nav {
 
     <!-- Score breakdown -->
     <div class="card">
-      <div class="card-title">Score</div>
+      <div class="card-title" id="score-title">Score</div>
       <div class="kv" id="score-breakdown"></div>
     </div>
 
@@ -382,11 +382,31 @@ var SECTIONS = {
   DX: ["DX"]
 };
 var isWFD = false;
+// Special events: states, provinces and countries instead of sections, no score.
+var isSpecial = false;
+var STATES = {
+  US: ["AL","AK","AZ","AR","CA","CO","CT","DE","DC","FL","GA","HI","ID","IL","IN","IA","KS","KY","LA","ME","MD","MA","MI","MN","MS","MO","MT","NE","NV","NH","NJ","NM","NY","NC","ND","OH","OK","OR","PA","RI","SC","SD","TN","TX","UT","VT","VA","WA","WV","WI","WY"],
+  CANADA: ["AB","BC","MB","NB","NL","NS","NT","NU","ON","PE","QC","SK","YT"]
+};
+var stateList = STATES.US.concat(STATES.CANADA);
+// The map's shapes are ARRL sections; these are the states of those that aren't one themselves.
+var SECTION_STATES = {
+  EMA:['MA'], WMA:['MA'], ENY:['NY'], NLI:['NY'], NNY:['NY'], WNY:['NY'], NNJ:['NJ'], SNJ:['NJ'], EPA:['PA'], WPA:['PA'],
+  MDC:['MD','DC'], EWA:['WA'], WWA:['WA'], PAC:['HI'], NFL:['FL'], SFL:['FL'], WCF:['FL'], NTX:['TX'], STX:['TX'], WTX:['TX'],
+  EB:['CA'], SCV:['CA'], SF:['CA'], SJV:['CA'], SV:['CA'], LAX:['CA'], ORG:['CA'], SB:['CA'], SDG:['CA'],
+  GH:['ON'], ONE:['ON'], ONN:['ON'], ONS:['ON'], TER:['NT','NU','YT']
+};
+function groupList(group) {
+  if (!isSpecial) return SECTIONS[group];
+  if (STATES[group]) return STATES[group];
+  return Array.from(lastWorked).filter(function(s) { return stateList.indexOf(s) < 0; }).sort();
+}
 function sectionGroups() {
+  if (isSpecial) return ['US', 'CANADA', 'ELSEWHERE'];
   return Object.keys(SECTIONS).filter(function(g) { return isWFD || g !== 'MEXICO'; });
 }
 
-function totalSections() { return sectionGroups().reduce(function(a, g) { return a + SECTIONS[g].length; }, 0); }
+function totalSections() { if (isSpecial) return stateList.length; return sectionGroups().reduce(function(a, g) { return a + SECTIONS[g].length; }, 0); }
 
 var BAND_COLORS = {
   "160m":"#ef4444","80m":"#f97316","60m":"#eab308","40m":"#22c55e",
@@ -395,6 +415,7 @@ var BAND_COLORS = {
   "1.25m":"#c084fc","70cm":"#f9a8d4"
 };
 
+var pageTitle = document.title;
 var showNeeded = false;
 var lastWorked = new Set();
 var prevWorked = null; // null on first load so we don't flash everything
@@ -549,7 +570,8 @@ function renderSections(worked, newSections) {
   var container = document.getElementById('sec-groups');
   var html = '';
   sectionGroups().forEach(function(group) {
-    var list = SECTIONS[group];
+    var list = groupList(group);
+    if (!list.length) return;
     var filtered = showNeeded ? list.filter(function(s) { return !worked.has(s); }) : list;
     if (showNeeded && filtered.length === 0) return;
     html += '<div>';
@@ -559,7 +581,7 @@ function renderSections(worked, newSections) {
       var s = filtered[i];
       var cls = worked.has(s) ? 'sec worked' : 'sec unworked';
       if (newSections.has(s)) cls += ' flash';
-      html += '<span class="' + cls + '">' + s + '</span>';
+      html += '<span class="' + cls + '">' + esc(s) + '</span>';
     }
     html += '</div></div>';
   });
@@ -615,6 +637,11 @@ function renderScore(d) {
     html += '<div class="kv-sub" style="padding:0 0 4px">' + esc([info.call, info.class, info.section].filter(Boolean).join(' · ')) +
             (info.gotaCall ? ' · GOTA ' + esc(info.gotaCall) : '') + '</div>';
   }
+  if (isSpecial) {
+    html = kv('Event', esc(d.contestName)) + kv('Callsign', esc(info.call)) + kv('Contacts', n0(d.total), 'total');
+    document.getElementById('score-breakdown').innerHTML = html;
+    return;
+  }
   if (isWFD) {
     // WFD: QSO points x (objective multipliers + 1). No bonus points, no GOTA.
     html += kv('QSO points', n0(d.qsoPoints));
@@ -664,14 +691,14 @@ function renderStations(d) {
     document.getElementById('stations').innerHTML = '<p style="color:var(--muted);font-size:0.8rem">No stations yet</p>';
     return;
   }
-  var html = '<table class="st-table"><tr><th>Station</th><th>Operator</th><th>Band / mode</th><th class="num">QSOs</th><th class="num">Points</th><th class="num">Last QSO</th></tr>';
+  var html = '<table class="st-table"><tr><th>Station</th><th>Operator</th><th>Band / mode</th><th class="num">QSOs</th>' + (isSpecial ? '' : '<th class="num">Points</th>') + '<th class="num">Last QSO</th></tr>';
   list.forEach(function(r) {
     var on = r.seen && (Date.now() / 1000 - r.seen) < 300;
     html += '<tr><td><span class="live-dot' + (on ? ' on' : '') + '" title="' + (r.seen ? 'Seen ' + ago(r.seen) : 'No heartbeat') + '"></span>' +
       esc(r.name) + (r.role === 'gota' ? ' <span style="color:var(--yellow);font-size:0.65rem">GOTA</span>' : '') + '</td>' +
       '<td>' + esc(r.operator || '') + '</td>' +
       '<td>' + esc([r.band, r.mode].filter(Boolean).join(' ')) + '</td>' +
-      '<td class="num">' + n0(r.count) + '</td><td class="num">' + n0(r.points) + '</td>' +
+      '<td class="num">' + n0(r.count) + '</td>' + (isSpecial ? '' : '<td class="num">' + n0(r.points) + '</td>') +
       '<td class="num" style="color:var(--muted)">' + ago(r.last) + '</td></tr>';
   });
   document.getElementById('stations').innerHTML = html + '</table>';
@@ -684,9 +711,14 @@ async function fetchStats() {
     var d = await res.json();
 
     isWFD = d.contest === 'WFD';
-    if (d.event) document.getElementById('event-name').textContent = '· ' + d.event.replace(/^W?FD/, '');
-    document.querySelector('.nav-title').textContent = isWFD ? 'Winter Field Day Dashboard' : 'Field Day Dashboard';
-    document.getElementById('sec-title').textContent = isWFD ? 'ARRL / RAC Sections + MX' : 'ARRL / RAC Sections';
+    isSpecial = d.contest === 'GENERAL';
+    document.title = isSpecial ? (d.contestName || 'Special Event') : pageTitle;
+    if (d.event) document.getElementById('event-name').textContent = '· ' + (isSpecial ? (d.contestName || d.event) : d.event.replace(/^W?FD/, ''));
+    document.querySelector('.nav-title').textContent = isSpecial ? 'Special Event' : isWFD ? 'Winter Field Day Dashboard' : 'Field Day Dashboard';
+    document.getElementById('sec-title').textContent = isSpecial ? 'States and provinces' : isWFD ? 'ARRL / RAC Sections + MX' : 'ARRL / RAC Sections';
+    document.getElementById('sec-lbl').textContent = isSpecial ? 'States worked' : 'Sections worked';
+    document.getElementById('score-title').textContent = isSpecial ? 'Event' : 'Score';
+    document.getElementById('score-card').style.display = isSpecial ? 'none' : '';
     document.getElementById('total').textContent = Number(d.total).toLocaleString();
     document.getElementById('rate-hour').textContent = d.rateLastHour != null ? d.rateLastHour : '—';
     document.getElementById('rate-10').textContent = d.rateLast10 != null ? d.rateLast10 : '—';
@@ -694,7 +726,8 @@ async function fetchStats() {
     renderMode(d.byMode);
     renderChart(d.cumulative);
 
-    var worked = new Set(d.sectionsWorked || []);
+    var worked = new Set(isSpecial ? (d.states || []).map(function(s) { return s.state; }) : d.sectionsWorked || []);
+    var counted = isSpecial ? stateList.filter(function(s) { return worked.has(s); }).length : worked.size;
 
     // Detect newly worked sections (skip on first load)
     var newSections = new Set();
@@ -705,8 +738,8 @@ async function fetchStats() {
     }
     prevWorked = worked;
 
-    document.getElementById('sec-count').textContent = worked.size;
-    document.getElementById('sec-fraction').textContent = worked.size + ' / ' + totalSections();
+    document.getElementById('sec-count').textContent = counted;
+    document.getElementById('sec-fraction').textContent = counted + ' / ' + totalSections();
 
     renderBands(d.byBand || []);
     renderOperators(d.byOperator || []);
@@ -736,7 +769,13 @@ setInterval(fetchStats, 10000);
 var mapWorked = new Set();
 var sectionLayer = null, mexicoLayer = null;
 
-function featureSections(f) { return f.properties.sections || [f.properties.code]; }
+function featureSections(f) {
+  var secs = f.properties.sections || [f.properties.code];
+  if (!isSpecial) return secs;
+  var out = [];
+  secs.forEach(function(s) { (SECTION_STATES[s] || [s]).forEach(function(x) { if (out.indexOf(x) < 0) out.push(x); }); });
+  return out;
+}
 
 function geoStyle(f) {
   var secs = featureSections(f);

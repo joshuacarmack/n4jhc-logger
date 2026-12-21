@@ -126,7 +126,7 @@ function alerts(d) {
 function render() {
   const d = data;
   const self = d.stations.find((s) => s.self);
-  $('eventLine').textContent = `${self.event.call} ${self.event.class} ${self.event.section} · ${self.event.id}`;
+  $('eventLine').textContent = self.event.name ? `${self.event.call} · ${self.event.name}` : `${self.event.call} ${self.event.class} ${self.event.section} · ${self.event.id}`;
   const ts = (self.interfaces || []).find((i) => i.tailscale);
   $('viaLine').textContent = `Viewing through ${nameOf(self)} (${self.app.hostname}${ts ? `, Tailscale ${ts.address}` : ''})`;
   document.title = `${d.stations.filter((s) => s.reachable).length}/${d.stations.length} · N4JHC network admin`;
@@ -168,7 +168,7 @@ function renderTiles(d) {
   $('tiles').innerHTML = [
     tile('Stations online', `${reach.length}/${d.stations.length}`, d.stations.length === reach.length ? 'every station answering' : `${d.stations.length - reach.length} not answering`, reach.length === d.stations.length ? 'good' : 'bad'),
     tile('Logs in sync', behind.length ? `${behind.length} behind` : 'All match', `${num(d.totalChanges)} changes across ${Object.keys(d.union).length} origin${Object.keys(d.union).length === 1 ? '' : 's'}`, behind.length ? 'warn' : 'good'),
-    tile('QSOs', num(qsos), `${last10} in the last 10 min · score ${num(self(d).log?.score)}`),
+    tile('QSOs', num(qsos), `${last10} in the last 10 min${self(d).log?.score == null ? '' : ` · score ${num(self(d).log.score)}`}`),
     tile('Sync pulls / min', num(lastMin.pullsOk), `${lastMin.pullsFailed} failed · ${bytes(lastMin.bytesIn)} in`, lastMin.pullsFailed ? 'warn' : ''),
     tile('Pull success', totalOk + totalFail ? `${pct(totalOk, totalOk + totalFail)}%` : '—', `${num(totalOk)} ok · ${num(totalFail)} failed since start`, totalFail && pct(totalOk, totalOk + totalFail) < 95 ? 'warn' : ''),
     tile('Slowest link', worst ? `${worst} ms` : '—', 'average round trip', worst > 1000 ? 'warn' : ''),
@@ -298,15 +298,16 @@ function renderContacts(c) {
   fillChoices('cStation', 'All stations', c.choices.stations);
   fillChoices('cOperator', 'All operators', c.choices.operators);
   const behind = self(data).behind;
+  const general = self(data).event.contest === 'GENERAL';
   const counts = c.matched === c.total ? `${num(c.total)} in the log` : `${num(c.matched)} of ${num(c.total)} match`;
   $('contactsCount').textContent = `${counts}${c.rows.length < c.matched ? `, newest ${num(c.rows.length)} shown` : ', newest first'}${behind ? ` · this station is still missing ${num(behind)} change${behind === 1 ? '' : 's'} from the others` : ''}`;
-  $('contacts').innerHTML = `<thead><tr><th>Time (UTC)</th><th>Call</th><th>Class</th><th>Section</th><th>Band</th><th>Mode</th><th class="num">kHz</th><th>Operator</th><th>Station</th></tr></thead><tbody>${c.rows.map((q) => `
+  $('contacts').innerHTML = `<thead><tr><th>Time (UTC)</th><th>Call</th>${general ? '<th>Name</th><th>QTH</th><th>State</th><th>Reports</th>' : '<th>Class</th><th>Section</th>'}<th>Band</th><th>Mode</th><th class="num">kHz</th><th>Operator</th><th>Station</th></tr></thead><tbody>${c.rows.map((q) => `
     <tr class="${q.dupe ? 'dupe' : ''}"><td class="mono"><span class="muted">${esc(utcDay(q.ts_epoch))}</span> ${esc(utcTime(q.ts_epoch))}</td>
     <td class="mono"><span class="name">${esc(q.call)}</span>${q.dupe ? ' <span class="badge dupe">DUPE</span>' : ''}</td>
-    <td class="mono">${esc(q.class)}</td><td class="mono">${esc(q.section)}</td><td class="mono">${esc(q.band)}</td><td class="mono">${esc(q.mode)}</td>
+    ${general ? `<td>${esc(q.name)}</td><td>${esc(q.qth)}</td><td class="mono">${esc(q.state)}</td><td class="mono">${esc([q.rst_sent, q.rst_rcvd].filter(Boolean).join(' / '))}</td>` : `<td class="mono">${esc(q.class)}</td><td class="mono">${esc(q.section)}</td>`}<td class="mono">${esc(q.band)}</td><td class="mono">${esc(q.mode)}</td>
     <td class="num">${q.freq_khz == null ? '' : esc(Number(q.freq_khz).toFixed(1))}</td>
     <td class="mono">${esc(q.operator)}</td><td>${esc(q.station_name)}${q.role && q.role !== 'main' ? `<span class="badge">${esc(q.role.toUpperCase())}</span>` : ''}</td></tr>`).join('')
-    || `<tr><td colspan="9" class="muted">${c.total ? 'No contacts match.' : 'No contacts yet.'}</td></tr>`}</tbody>`;
+    || `<tr><td colspan="${general ? 11 : 9}" class="muted">${c.total ? 'No contacts match.' : 'No contacts yet.'}</td></tr>`}</tbody>`;
   $('contactsMore').classList.toggle('hidden', c.rows.length >= c.matched || contactsLimit >= ALL);
 }
 

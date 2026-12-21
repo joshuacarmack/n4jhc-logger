@@ -17,6 +17,19 @@ const DEFAULT_MACROS = [
   { key: 'F8', label: 'AGN', cw: 'AGN', voice: 'T8 Again', say: 'Please say again.' },
 ];
 
+// Messages for general and special event logs, kept apart from the Field Day
+// ones so switching events never changes either set.
+const GENERAL_MACROS = [
+  { key: 'F1', label: 'CQ', cw: 'CQ CQ DE {MYCALL} {MYCALL} K', voice: 'T1 CQ', say: 'CQ, CQ, CQ, this is {MYCALL}, {MYCALL}, calling CQ and standing by.' },
+  { key: 'F2', label: 'Report', cw: 'UR 5NN {MYSECT} K', voice: 'T2 Report', say: 'You are five nine in {MYSECT}.' },
+  { key: 'F3', label: 'TU 73', cw: 'TU 73 DE {MYCALL}', voice: 'T3 Thanks', say: 'Thank you and seventy three. This is {MYCALL}.' },
+  { key: 'F4', label: 'My call', cw: '{MYCALL}', voice: 'T4 My call', say: '{MYCALL}.' },
+  { key: 'F5', label: 'His call', cw: '{CALL}', voice: 'T5', say: '{CALL}' },
+  { key: 'F6', label: 'Call+Rpt', cw: '{CALL} UR 5NN {MYSECT} K', voice: 'T6', say: '{CALL}, you are five nine in {MYSECT}.' },
+  { key: 'F7', label: '?', cw: '?', voice: 'T7', say: 'Your call again?' },
+  { key: 'F8', label: 'AGN', cw: 'AGN', voice: 'T8 Again', say: 'Please say again.' },
+];
+
 function fillMacro(text, ctx) {
   return String(text || '').replace(/\{(MYCALL|MYCLASS|MYSECT|CALL|OP)\}/gi, (_, k) => {
     const v = { MYCALL: ctx.myCall, MYCLASS: ctx.myClass, MYSECT: ctx.mySection, CALL: ctx.call, OP: ctx.operator }[k.toUpperCase()];
@@ -24,4 +37,4 @@ function fillMacro(text, ctx) {
   }).replace(/\s+/g, ' ').trim();
 }
 
-module.exports = { DEFAULT_MACROS, fillMacro };
+module.exports = { DEFAULT_MACROS, GENERAL_MACROS, fillMacro };

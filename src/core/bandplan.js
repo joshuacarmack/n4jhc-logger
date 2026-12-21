@@ -1,6 +1,8 @@
 'use strict';
 
-// US amateur privileges on the Field Day bands (FCC Part 97.301 and 97.305),
+const { getBand } = require('./bands');
+
+// US amateur privileges (FCC Part 97.301 and 97.305),
 // in kHz. Each segment says which modes are allowed and which license classes
 // may transmit there. E = Extra, A = Advanced, G = General, T = Technician.
 // Novice privileges are left out; nobody at Field Day holds one any more.
@@ -12,6 +14,8 @@ const CW_DATA = 'CW/Data';
 const PHONE = 'Phone';
 const ALL = 'All modes';
 const CW_ONLY = 'CW only';
+const CH_60 = 'Channel, 100 W ERP';
+const SEG_60 = 'All modes, 9.15 W ERP';
 
 const BAND_PLAN = {
   '160m': [
@@ -24,11 +28,25 @@ const BAND_PLAN = {
     { lo: 3700, hi: 3800, use: PHONE, classes: 'EA' },
     { lo: 3800, hi: 4000, use: PHONE, classes: 'EAG' },
   ],
+  // 60 m rules in force since 2026-02-13: four channels at 100 W ERP and a
+  // segment at 9.15 W ERP, 2.8 kHz wide at most. Channels run from the USB dial
+  // frequency to the top of the signal.
+  // https://www.arrl.org/news/new-60-meter-frequencies-available-as-of-february-13
+  '60m': [
+    { lo: 5330.5, hi: 5333.4, use: CH_60, classes: 'EAG' },
+    { lo: 5346.5, hi: 5349.4, use: CH_60, classes: 'EAG' },
+    { lo: 5351.5, hi: 5366.5, use: SEG_60, classes: 'EAG' },
+    { lo: 5371.5, hi: 5374.4, use: CH_60, classes: 'EAG' },
+    { lo: 5403.5, hi: 5406.4, use: CH_60, classes: 'EAG' },
+  ],
   '40m': [
     { lo: 7000, hi: 7025, use: CW_DATA, classes: 'E' },
     { lo: 7025, hi: 7125, use: CW_DATA, classes: 'EAG', cwOnly: 'T' },
     { lo: 7125, hi: 7175, use: PHONE, classes: 'EA' },
     { lo: 7175, hi: 7300, use: PHONE, classes: 'EAG' },
+  ],
+  '30m': [
+    { lo: 10100, hi: 10150, use: CW_DATA, classes: 'EAG' },
   ],
   '20m': [
     { lo: 14000, hi: 14025, use: CW_DATA, classes: 'E' },
@@ -37,12 +55,20 @@ const BAND_PLAN = {
     { lo: 14175, hi: 14225, use: PHONE, classes: 'EA' },
     { lo: 14225, hi: 14350, use: PHONE, classes: 'EAG' },
   ],
+  '17m': [
+    { lo: 18068, hi: 18110, use: CW_DATA, classes: 'EAG' },
+    { lo: 18110, hi: 18168, use: PHONE, classes: 'EAG' },
+  ],
   '15m': [
     { lo: 21000, hi: 21025, use: CW_DATA, classes: 'E' },
     { lo: 21025, hi: 21200, use: CW_DATA, classes: 'EAG', cwOnly: 'T' },
     { lo: 21200, hi: 21225, use: PHONE, classes: 'E' },
     { lo: 21225, hi: 21275, use: PHONE, classes: 'EA' },
     { lo: 21275, hi: 21450, use: PHONE, classes: 'EAG' },
+  ],
+  '12m': [
+    { lo: 24890, hi: 24930, use: CW_DATA, classes: 'EAG' },
+    { lo: 24930, hi: 24990, use: PHONE, classes: 'EAG' },
   ],
   '10m': [
     { lo: 28000, hi: 28300, use: CW_DATA, classes: 'EAGT' },
@@ -71,13 +97,17 @@ const BAND_PLAN = {
   ],
 };
 
-// Common Field Day watering holes, as dial frequencies in kHz.
+// Common watering holes, as dial frequencies in kHz.
 const COMMON = {
   '160m': [{ khz: 1840, label: 'FT8' }],
   '80m': [{ khz: 3573, label: 'FT8' }, { khz: 3575, label: 'FT4' }, { khz: 3580, label: 'RTTY/PSK' }],
+  '60m': [{ khz: 5357, label: 'FT8' }],
   '40m': [{ khz: 7047.5, label: 'FT4' }, { khz: 7074, label: 'FT8' }, { khz: 7080, label: 'RTTY/PSK' }],
+  '30m': [{ khz: 10136, label: 'FT8' }, { khz: 10140, label: 'FT4' }],
   '20m': [{ khz: 14070, label: 'PSK31' }, { khz: 14074, label: 'FT8' }, { khz: 14080, label: 'FT4' }],
+  '17m': [{ khz: 18100, label: 'FT8' }, { khz: 18104, label: 'FT4' }],
   '15m': [{ khz: 21074, label: 'FT8' }, { khz: 21140, label: 'FT4' }],
+  '12m': [{ khz: 24915, label: 'FT8' }, { khz: 24919, label: 'FT4' }],
   '10m': [{ khz: 28074, label: 'FT8' }, { khz: 28180, label: 'FT4' }],
   '6m': [{ khz: 50125, label: 'SSB calling' }, { khz: 50313, label: 'FT8' }, { khz: 50318, label: 'FT4' }],
   '2m': [{ khz: 144174, label: 'FT8' }, { khz: 144200, label: 'SSB calling' }, { khz: 146520, label: 'FM simplex calling' }],
@@ -87,8 +117,10 @@ const COMMON = {
 
 const LICENSE_NAMES = { E: 'Extra', A: 'Advanced', G: 'General', T: 'Technician' };
 
-function bandForFreq(khz) {
+// general: also look on the bands contests don't use (60, 30, 17 and 12 m).
+function bandForFreq(khz, { general = false } = {}) {
   for (const [band, segs] of Object.entries(BAND_PLAN)) {
+    if (!general && getBand(band).general) continue;
     if (khz >= segs[0].lo && khz <= segs[segs.length - 1].hi) return band;
   }
   return null;
@@ -102,17 +134,18 @@ function segmentAt(band, khz) {
 
 // Check a frequency against the band, the mode group and the operator's license.
 // Returns { band, segment, problems: [{ level: 'error'|'warn', text }] }.
-function checkFrequency(khz, { band, modeGroup, license } = {}) {
+function checkFrequency(khz, { band, modeGroup, license, general = false } = {}) {
   const problems = [];
   const f = Number(khz);
   if (!Number.isFinite(f) || f <= 0) return { band: null, segment: null, problems };
-  const fBand = bandForFreq(f);
+  const fBand = bandForFreq(f, { general });
   if (!fBand) {
-    problems.push({ level: 'error', text: `${f} kHz is not in a Field Day band` });
+    problems.push({ level: 'error', text: `${f} kHz is not in ${general ? 'an amateur' : 'a Field Day'} band` });
     return { band: null, segment: null, problems };
   }
   if (band && fBand !== band) problems.push({ level: 'warn', text: `${f} kHz is in ${fBand}, not ${band}` });
   const seg = segmentAt(fBand, f);
+  if (!seg) problems.push({ level: 'warn', text: `${f} kHz is between the US ${fBand} channels` });
   if (seg && modeGroup) {
     if (modeGroup === 'PH' && (seg.use === CW_DATA || seg.use === CW_ONLY)) problems.push({ level: 'warn', text: `${f} kHz is in the ${seg.use} segment, not phone` });
     if (modeGroup === 'DG' && (seg.use === PHONE || seg.use === CW_ONLY)) problems.push({ level: 'warn', text: `${f} kHz is in the ${seg.use} segment, not data` });

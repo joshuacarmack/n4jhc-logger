@@ -12,6 +12,13 @@ bump `version` in package.json to match, and run the release workflow.
 
 - Fixed: the logger didn't finish closing when a radio was connected. Closing it while the voice keyer is talking also makes sure the radio stops transmitting first.
 - Club recap for the website: after the event, **Club recap for the website…** on the Score tab saves a folder with a Markdown post (`index.md`) and a sections map picture, laid out like the 2026 Field Day recap on w4trc.org. It has the totals, busiest hour, band breakdown, bonuses, sections and each operator's contacts, by callsign only. It is marked as a draft, so nothing shows on the site until you add your story and remove `draft: true`.
+- Special events and everyday logging, not only Field Day. Setup › Event › New special event starts a separate log with its own name and callsign (a 1x1 call like W4T, say) and switches every station to it. There is also a General log for everyday contacts. Contest logs and the club's Field Day call are untouched: pick them again under Now logging.
+- In those logs the entry line takes signal reports (59 or 599 already filled in), name, city, state or country, and notes. Only the callsign is required. There is no score and there are no dupes; typing a call you worked before shows their name, city and when.
+- A States tab shows the states and provinces worked, and any countries. The 60, 30, 17 and 12 m bands can be picked there too, with their US limits in the band plan, including the 2026 rules for 60 m.
+- F1–F8 have their own set of messages for these logs ("CQ, CQ, CQ, this is…"), so the Field Day messages stay as they are. WSJT-X contacts log with their reports and grid; no Field Day activity setting needed.
+- ADIF export carries the reports, name, city, state and notes. The public dashboard shows a board for the special event (contacts, bands, operators, states, no score); names, cities and notes are never sent, and the General log is not sent at all.
+- Update every station before starting a special event: a station on an older version would keep logging as Field Day.
+- Club recap for the website: after the event, **Club recap for the website…** on the Score tab saves a folder with a Markdown post (`index.md`) and a sections map picture, laid out like the 2026 Field Day recap on w4trc.org. It has the totals, busiest hour, band breakdown, bonuses, sections and each operator's contacts, by callsign only. It works for special events too, with states instead of sections. It is marked as a draft, so nothing shows on the site until you add your story and remove `draft: true`.
 
 ## 0.1.7 - 2026-12-21
 

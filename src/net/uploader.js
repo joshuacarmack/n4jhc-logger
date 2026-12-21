@@ -7,7 +7,7 @@
 
 const { LogStore } = require('../core/log-store');
 const { findDupes } = require('../core/scoring');
-const { rulesFor, eventIdFor } = require('../core/rules');
+const { rulesFor, eventIdFor, isGeneral, isPublic } = require('../core/rules');
 
 const BATCH = 450; // the Worker takes at most 500 events per request
 const MIN_DELAY = 10 * 1000;
@@ -114,7 +114,10 @@ class Uploader {
         op: 'upsert',
         qso: {
           id: q.id, rev: LogStore.revOf(q.version), event: eventId,
-          call: q.call, band: q.band, mode: q.mode, operator: q.operator, section: q.section,
+          call: q.call, band: q.band, mode: q.mode, operator: q.operator,
+          // Special events send where the contact was in place of a section. Names,
+          // cities and notes of the people worked never leave the stations.
+          section: isGeneral(cfg.event) ? q.state : q.section,
           ts: dashTs(q.ts), ts_epoch: Math.floor(q.ts_epoch / 1000),
           points: isDupe || gota || banned.has(q.mode) ? 0 : (rules.pointsByModeGroup[q.mode_group] || 0),
           is_dupe: isDupe, gota, station: q.station_name || '', class: q.class, freq: q.freq_khz || null,
@@ -129,7 +132,8 @@ class Uploader {
   async tick() {
     if (this.running) return;
     const cfg = this.getConfig();
-    if (!cfg.url || !cfg.secret) {
+    // The everyday log stays private: the dashboard keeps showing the last event.
+    if (!cfg.url || !cfg.secret || !isPublic(cfg.event)) {
       this.status = { ...this.status, state: 'off', lastError: null };
       this.delay = MIN_DELAY;
       return;
