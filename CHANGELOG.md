@@ -10,6 +10,8 @@ bump `version` in package.json to match, and run the release workflow.
 
 ## Unreleased
 
+- A cleaner look, still high contrast for daylight: a blue-edged top bar with QSOs, score and rate in their own boxes, a bigger entry row with bolder labels, tabs that read like tabs, a log with a header row and striped lines, and tidier section boxes, score and rate panels. Night mode gets the same treatment.
+
 - Setup is split into pages with a list on the left (Radio, Phone messages, WSJT-X, Event, Station, Operators, Messages, Network, Public dashboard, Stream Deck, Updates, Backups, Password) instead of one long scroll. The list shows which pages anyone can change and which need the settings password, with a lock on the locked ones and a ⚠ on anything not set up yet (club call, class or section, operators, event key, password).
 - A bar at the top of Setup says whether settings are locked, unlocked (with a Lock now button) or have no password at all.
 - The bonus checklist on the Score tab is now locked with the settings password like the rest of the event setup. Without it the boxes and proof notes are read-only, and the Score tab has its own Unlock box. Set a settings password, or anyone can still change them.
