@@ -8,7 +8,7 @@ To release: add your changes under **Unreleased** as you go. When releasing,
 rename that heading to the new version and date (`## 0.1.4 - 2026-12-21`),
 bump `version` in package.json to match, and run the release workflow.
 
-## Unreleased
+## 0.1.9 - 2026-12-21
 
 - The admin dashboard has a new Edits and deletes list: every contact that was changed or deleted at any station, when, by which operator and at which station, with the old and new values and who logged it first. Find by call, or show only deletes, one station or one operator. Changes made before this version are listed too, with the station but not the operator. Update every station so each one records who made its changes.
 
