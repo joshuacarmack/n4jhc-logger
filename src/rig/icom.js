@@ -73,6 +73,8 @@ class IcomRig extends EventEmitter {
     clearInterval(this.pollTimer);
     for (const q of this.queue) q.resolve(null);
     this.queue = [];
+    // Never leave the radio keyed: wait (a second at most) for it to stop transmitting.
+    if (this.port && this.state.connected && this.transmitting) await this.ptt(false);
     if (this.port) await new Promise((r) => this.port.close(() => r()));
     this.port = null;
     this._set({ connected: false });
@@ -188,6 +190,8 @@ class IcomRig extends EventEmitter {
   // Transmit on or off. For phone audio from the computer the IC-7300 needs
   // Menu › Set › Connectors › MOD Input › DATA OFF MOD set to USB (or MIC,USB).
   async ptt(on) {
+    // Counts as transmitting from the moment it's asked to, in case we close before it answers.
+    if (on) this.transmitting = true;
     const r = await this._command(civ.CMD.PTT, 0x00, [on ? 0x01 : 0x00]);
     this.transmitting = Boolean(on && r && r.ok);
     return Boolean(r && r.ok);

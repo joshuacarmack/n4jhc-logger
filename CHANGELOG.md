@@ -10,6 +10,7 @@ bump `version` in package.json to match, and run the release workflow.
 
 ## Unreleased
 
+- Fixed: the logger didn't finish closing when a radio was connected. Closing it while the voice keyer is talking also makes sure the radio stops transmitting first.
 - Club recap for the website: after the event, **Club recap for the website…** on the Score tab saves a folder with a Markdown post (`index.md`) and a sections map picture, laid out like the 2026 Field Day recap on w4trc.org. It has the totals, busiest hour, band breakdown, bonuses, sections and each operator's contacts, by callsign only. It is marked as a draft, so nothing shows on the site until you add your story and remove `draft: true`.
 
 ## 0.1.7 - 2026-12-21

@@ -69,3 +69,22 @@ test('turns break-in on before keying CW, and leaves it alone when asked', async
   assert.equal(radio.breakIn, 0x02);
   await rig.close();
 });
+
+test('closing while transmitting unkeys the radio first, even mid-poll', async () => {
+  const radio = new FakeIc7300();
+  const rig = new IcomRig({ path: 'FAKE', pollMs: 1000, openPort: async () => radio.port() });
+  await rig.open();
+  assert.equal(await rig.ptt(true), true);
+  rig.poll(); // a command is waiting for its answer when the close comes
+  await rig.close();
+  assert.deepEqual(radio.ptt, [true, false]);
+
+  // Closed before the radio has answered the transmit command.
+  const radio2 = new FakeIc7300();
+  const rig2 = new IcomRig({ path: 'FAKE', pollMs: 1000, openPort: async () => radio2.port() });
+  await rig2.open();
+  await new Promise((r) => setTimeout(r, 50));
+  rig2.ptt(true);
+  await rig2.close();
+  assert.equal(radio2.transmitting, false);
+});
