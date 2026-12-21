@@ -10,6 +10,8 @@ bump `version` in package.json to match, and run the release workflow.
 
 ## Unreleased
 
+- Club recap for the website: after the event, **Club recap for the website…** on the Score tab saves a folder with a Markdown post (`index.md`) and a sections map picture, laid out like the 2026 Field Day recap on w4trc.org. It has the totals, busiest hour, band breakdown, bonuses, sections and each operator's contacts, by callsign only. It is marked as a draft, so nothing shows on the site until you add your story and remove `draft: true`.
+
 ## 0.1.7 - 2026-12-21
 
 - The admin dashboard now lists every contact in the log, from all stations, newest first, with new ones appearing as they are logged. Find by call, section or operator, and filter by band, mode, station, operator or dupes only. It is read-only, like the rest of that page.

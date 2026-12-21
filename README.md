@@ -11,6 +11,7 @@ A networked, offline-first ham radio logger built for W4TRC's ARRL Field Day ope
 - ADIF and Cabrillo export.
 - Rate meter per station and operator.
 - Bonus checklist with proof notes, and a printable submission summary for the ARRL entry form (Score tab).
+- Club recap as a Markdown post with a sections map, ready to drop into w4trc.org's `src/content/posts` (Score tab).
 - Big needed-sections board in its own window for a second screen or TV (Sections tab › Big needed view, F11 for full screen).
 - Icom IC-7300 over USB: frequency and mode follow the radio, F1 to F8 send CW messages, play the radio's voice memories or speak phone messages with the computer's own voice (no internet needed), and a Stream Deck can trigger them.
 
