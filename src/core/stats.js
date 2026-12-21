@@ -2,9 +2,12 @@
 
 const { BAND_IDS, MODE_GROUPS } = require('./bands');
 const { computeScore } = require('./scoring');
+const { operatorStats, onAir } = require('./operator-stats');
 
 // Everything the score, sections and matrix panes need, from one pass over the log.
-function buildStats(qsos, settings = {}, claims = {}, now = Date.now()) {
+// opts.roster (the operator list) and opts.self / opts.peers (this station and
+// its sync peers) add the Operators tab's numbers.
+function buildStats(qsos, settings = {}, claims = {}, now = Date.now(), opts = {}) {
   const score = computeScore(qsos, settings, claims);
   const valid = qsos.filter((q) => !q.deleted && !score.dupeIds.has(q.id));
 
@@ -46,6 +49,8 @@ function buildStats(qsos, settings = {}, claims = {}, now = Date.now()) {
     sectionsWorked: Object.keys(sections).sort(),
     sectionCounts: sections,
     operators,
+    operatorStats: operatorStats(valid, { event: settings, roster: opts.roster || [], now }),
+    onAir: opts.self ? onAir(valid, { self: opts.self, peers: opts.peers || [], roster: opts.roster || [], now }) : null,
     rate: { last10, last60, perHourFrom10: last10 * 6, byStation, byOperator, buckets, bucketMinutes: 10 },
   };
 }

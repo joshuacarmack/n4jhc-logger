@@ -237,9 +237,20 @@ function startAutoDownload() {
   autoUpdater.checkForUpdates().catch(() => {});
 }
 
+// Stats with the Operators tab's numbers: the operator list, and who is on
+// this station and every station it syncs with.
+function fullStats(qsos = store.allQsos(), ev = event()) {
+  const st = station();
+  return buildStats(qsos, ev, claims(), Date.now(), {
+    roster: operators(),
+    self: { id: store.stationId, name: st.name, operator: st.operator, band: st.band, mode: st.mode, role: st.role },
+    peers: sync ? sync.peerList() : [],
+  });
+}
+
 function state() {
   const ev = event();
-  const stats = buildStats(store.allQsos(), ev, claims());
+  const stats = fullStats(store.allQsos(), ev);
   return {
     event: ev,
     station: station(),
@@ -370,7 +381,7 @@ function localStatus() {
   const ev = event();
   const st = station();
   const qsos = store.allQsos();
-  const stats = buildStats(qsos, ev, claims());
+  const stats = fullStats(qsos, ev);
   const now = Date.now();
   const last = qsos.reduce((m, q) => Math.max(m, q.ts_epoch || 0), 0);
   let dbBytes = null;
@@ -407,6 +418,7 @@ function localStatus() {
     },
     sync: sync ? sync.adminStats() : null,
     upload: uploader ? { ...uploader.status, host: dashHost, configured: Boolean(dash.url && dash.secret) } : null,
+    operators: { ...stats.operatorStats, onAir: stats.onAir },
     rig: (() => { const r = rigView(); return { enabled: r.enabled, connected: r.connected, port: r.port, freqKhz: r.freqKhz, mode: r.mode, error: r.error, wpm: r.wpm }; })(),
     backup: store.getMeta('last_backup', null),
     warnings: net.warnings,

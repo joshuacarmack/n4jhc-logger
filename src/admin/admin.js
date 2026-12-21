@@ -113,6 +113,7 @@ function alerts(d) {
     if (s.reachable && s.behind > 0) add('warn', `${nameOf(s)} is missing ${s.behind} change${s.behind === 1 ? '' : 's'} that other stations hold.`);
     if (s.upload?.state === 'error') add('warn', `${nameOf(s)} can't reach the public dashboard: ${s.upload.lastError}`);
     if (s.rig?.enabled && !s.rig.connected) add('warn', `${nameOf(s)}: radio is set up but not connected${s.rig.error ? ` (${s.rig.error})` : ''}.`);
+    for (const x of (s.self && s.operators?.onAir?.doubled) || []) add('warn', `${x.call} is signed in on ${x.stations.join(' and ')} at the same time.`);
     if (s.system?.onBattery) add('warn', `${nameOf(s)} is running on battery.`);
     const rej = s.sync?.stats?.rejected?.recent || [];
     const fresh = rej.filter((r) => d.at - r.at < 10 * 60000);
@@ -133,6 +134,7 @@ function render() {
   $('alerts').innerHTML = alerts(d).map((a) => `<div class="alert ${a.cls}"><span class="icon">${a.cls === 'bad' ? '✗' : '⚠'}</span>${esc(a.text)}</div>`).join('');
   renderTiles(d);
   renderComputers(d);
+  renderOperators(d);
   renderMesh(d);
   renderLinks(d);
   renderTraffic(d);
@@ -204,6 +206,29 @@ function renderComputers(d) {
       <td>${backup}</td></tr>`;
   });
   $('computers').innerHTML = `<thead><tr>${head.map((h) => `<th${['Up', 'CPU', 'Memory', 'QSOs', 'Behind'].includes(h) ? ' class="num"' : ''}>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody>`;
+}
+
+function utcTime(ms) { return ms ? new Date(ms).toISOString().slice(11, 16) + 'z' : ''; }
+
+function renderOperators(d) {
+  const ops = self(d).operators;
+  if (!ops) { $('opsAir').innerHTML = ''; $('opsTable').innerHTML = '<tbody><tr><td class="muted">This station is on an older version without operator stats.</td></tr></tbody>'; return; }
+  const air = ops.onAir?.stations || [];
+  $('opsAir').innerHTML = `<thead><tr><th>Station</th><th>Operator</th><th>Band / mode</th><th>On since</th><th class="num">Their QSOs, 60 min</th><th>Last QSO</th></tr></thead><tbody>${air.map((r) => `
+    <tr class="${r.self ? 'self' : ''}"><td><span class="name">${esc(r.name || '(unnamed)')}</span>${r.online ? '' : ' <span class="muted small">offline</span>'}</td>
+    <td>${r.operator ? `<span class="mono">${esc(r.operator)}</span> ${esc(r.operatorName)}` : '<span class="muted">nobody</span>'}</td>
+    <td class="mono">${esc(r.band)} ${esc(r.mode)}</td>
+    <td>${r.run ? `${esc(utcTime(r.runSince))} <span class="muted small">${esc(ago(r.runSince, d.at))}, ${r.run} QSOs</span>` : '<span class="muted">no QSOs yet</span>'}</td>
+    <td class="num">${r.last60}</td><td>${r.lastQsoAt ? `${esc(utcTime(r.lastQsoAt))} <span class="muted small">${esc(ago(r.lastQsoAt, d.at))}</span>` : ''}</td></tr>`).join('')}</tbody>`;
+  const bands = ops.bandsUsed || [];
+  const head = ['Operator', 'QSOs', 'Share', 'Points', 'CW', 'Phone', 'Digital', ...bands, '60 min', 'Per hour', 'Best hour', 'Last QSO'];
+  $('opsTable').innerHTML = `<thead><tr>${head.map((h, i) => `<th${i > 0 && i < head.length - 1 ? ' class="num"' : ''}>${esc(h)}</th>`).join('')}</tr></thead><tbody>${(ops.operators || []).map((o) => `
+    <tr><td>${o.call ? `<span class="mono">${esc(o.call)}</span> ${esc(o.name)}` : '<span class="muted">(no operator)</span>'}</td>
+    <td class="num">${num(o.qsos)}</td><td class="num">${Math.round(o.share * 100)}%</td><td class="num">${num(o.points)}</td>
+    ${['CW', 'PH', 'DG'].map((g) => `<td class="num">${o.modes[g] || 0}</td>`).join('')}
+    ${bands.map((b) => `<td class="num">${o.bands[b] || 0}</td>`).join('')}
+    <td class="num">${o.last60}</td><td class="num">${o.perHour}</td><td class="num">${o.bestHour.count}</td>
+    <td>${o.lastAt ? `${esc(utcTime(o.lastAt))} <span class="muted small">${esc(o.lastStation)}</span>` : ''}</td></tr>`).join('') || `<tr><td colspan="${head.length}" class="muted">No QSOs yet.</td></tr>`}</tbody>`;
 }
 
 function renderMesh(d) {

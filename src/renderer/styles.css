@@ -273,3 +273,12 @@ table.matrix tr.mine td { font-weight: 700; background: var(--tab-active); }
 /* natural voice list */
 table.voices { border-collapse: collapse; width: 100%; margin: 4px 0 10px; }
 table.voices td { padding: 4px 8px; border-bottom: 1px solid var(--line-soft); }
+
+/* Operators tab */
+table.matrix.ops tbody tr { cursor: pointer; }
+table.matrix.ops tbody tr:hover td { background: var(--hover); }
+table.matrix.ops th, table.matrix.ops td { padding: 4px 7px; }
+table.matrix.ops tr.picked td { background: var(--tab-active); box-shadow: inset 0 -2px 0 var(--accent), inset 0 2px 0 var(--accent); }
+.hscroll { overflow-x: auto; }
+table.matrix th.left, table.matrix td.left { text-align: left; }
+table.peers tr.mine td { background: var(--tab-active); }
