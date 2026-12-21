@@ -226,14 +226,26 @@ function defaultEngine(platform = process.platform) {
 
 // ---- synthesizer with a file cache ------------------------------------------
 class Synthesizer {
-  constructor({ cacheDir, engine = defaultEngine(), maxFiles = 400 }) {
+  // engine: the computer's own voices. neural: optional NeuralVoices, used for
+  // voices named "neural:<id>".
+  constructor({ cacheDir, engine = defaultEngine(), neural = null, maxFiles = 400 }) {
     this.cacheDir = cacheDir;
     this.engine = engine;
+    this.neural = neural;
     this.maxFiles = maxFiles;
     this.inFlight = new Map();
   }
 
-  get available() { return Boolean(this.engine); }
+  get available() { return Boolean(this.engine || (this.neural && this.neural.available)); }
+
+  _engineFor(voice) {
+    if (String(voice || '').startsWith('neural:')) {
+      if (!this.neural || !this.neural.available) throw new Error('Natural voices are not available on this computer');
+      return this.neural;
+    }
+    if (!this.engine) throw new Error('No text to speech on this computer');
+    return this.engine;
+  }
 
   async voices() {
     if (!this.engine) return [];
@@ -245,8 +257,8 @@ class Synthesizer {
   async synthesize(text, { voice = '', rate = 0 } = {}) {
     const words = String(text || '').trim();
     if (!words) throw new Error('Nothing to say: the message is empty');
-    if (!this.engine) throw new Error('No text to speech on this computer');
-    const key = crypto.createHash('sha1').update(JSON.stringify([this.engine.name, voice, Number(rate) || 0, words])).digest('hex').slice(0, 20);
+    const engine = this._engineFor(voice);
+    const key = crypto.createHash('sha1').update(JSON.stringify([engine.name, voice, Number(rate) || 0, words])).digest('hex').slice(0, 20);
     const file = path.join(this.cacheDir, `${key}.wav`);
     if (!this.inFlight.has(key)) {
       this.inFlight.set(key, (async () => {
@@ -254,7 +266,7 @@ class Synthesizer {
           fs.mkdirSync(this.cacheDir, { recursive: true });
           const tmp = `${file}.${process.pid}.tmp.wav`;
           try {
-            await this.engine.render(words, { voice, rate }, tmp);
+            await engine.render(words, { voice, rate }, tmp);
             fs.renameSync(tmp, file);
           } finally { fs.rmSync(tmp, { force: true }); }
           this._prune();
@@ -277,7 +289,7 @@ class Synthesizer {
     } catch { /* cache tidy-up is best effort */ }
   }
 
-  close() { if (this.engine) this.engine.close(); }
+  close() { if (this.engine) this.engine.close(); if (this.neural) this.neural.close(); }
 }
 
 module.exports = { spellCall, spellClass, spellSection, spokenText, wavDurationMs, Synthesizer, WindowsEngine, MacEngine, EspeakEngine, defaultEngine, NATO };

@@ -595,11 +595,26 @@ function renderVoiceSetup() {
   if (v.source !== 'tts') return;
   if (!S.voices) { S.voices = []; loadVoices(); }
   if (!S.sinks) { S.sinks = []; loadSoundDevices(); }
+  const neural = v.neural || [];
   if (!keep('vVoice')) {
-    const names = S.voices.includes(v.voice) || !v.voice ? S.voices : [v.voice, ...S.voices];
-    $('vVoice').innerHTML = '<option value="">Computer default</option>' + names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+    const natural = neural.filter((n) => n.installed);
+    const known = [...S.voices, ...natural.map((n) => n.key)];
+    const missing = v.voice && !known.includes(v.voice) ? `<option value="${esc(v.voice)}">${esc(v.voice.replace('neural:', ''))} (not on this station)</option>` : '';
+    $('vVoice').innerHTML = missing
+      + (natural.length ? '<optgroup label="Natural voices">' + natural.map((n) => `<option value="${esc(n.key)}">${esc(n.name)} · ${esc(n.desc)}</option>`).join('') + '</optgroup>' : '')
+      + '<optgroup label="This computer\'s voices"><option value="">Computer default</option>' + S.voices.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('') + '</optgroup>';
     $('vVoice').value = v.voice || '';
   }
+  $('vNeural').classList.toggle('hidden', !v.neuralAvailable);
+  $('vNeuralList').innerHTML = neural.map((n) => {
+    const dl = n.download;
+    const using = v.voice === n.key;
+    let act;
+    if (n.installed) act = (using ? '<b class="status good">In use</b>' : `<button data-nv-use="${esc(n.key)}">Use</button>`) + ` <button data-nv-del="${esc(n.id)}" title="Delete this voice from this station">Delete</button>`;
+    else if (dl && !dl.error) act = `<span class="muted">Downloading ${Math.min(99, Math.round((100 * dl.received) / (dl.total || 1)))}%…</span>`;
+    else act = `<button data-nv-get="${esc(n.id)}">Download (${n.sizeMb} MB)</button>${dl && dl.error ? ` <span class="status bad">${esc(dl.error)}</span>` : ''}`;
+    return `<tr><td><b>${esc(n.name)}</b></td><td class="muted">${esc(n.desc)}</td><td>${act}</td></tr>`;
+  }).join('');
   if (!keep('vRate')) {
     const rates = RATES.some(([r]) => r === v.rate) ? RATES : [...RATES, [v.rate, `Speed ${v.rate}`]];
     $('vRate').innerHTML = rates.map(([r, l]) => `<option value="${r}">${l}</option>`).join('');
@@ -1198,6 +1213,16 @@ function wire() {
   $('vLead').addEventListener('change', () => voiceSet(() => ({ leadMs: Number($('vLead').value) || 0 })));
   $('vPhonetic').addEventListener('change', () => voiceSet(() => ({ phonetic: $('vPhonetic').checked })));
   $('vSectNames').addEventListener('change', () => voiceSet(() => ({ sectionNames: $('vSectNames').checked })));
+  $('vNeuralList').addEventListener('click', guarded(async (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.nvGet) { b.disabled = true; await call(api.neuralDownload(b.dataset.nvGet)); await refresh(); renderVoiceSetup(); }
+    else if (b.dataset.nvUse) { await call(api.setVoice({ voice: b.dataset.nvUse })); await refresh(); renderVoiceSetup(); renderRig(); }
+    else if (b.dataset.nvDel) {
+      if (!window.confirm('Delete this voice from this station? You would need the internet to download it again.')) return;
+      await call(api.neuralRemove(b.dataset.nvDel)); await refresh(); renderVoiceSetup();
+    }
+  }));
   $('vRefreshDev').addEventListener('click', () => { loadSoundDevices(); loadVoices(); });
   const preview = (n) => async () => {
     $('vState').textContent = 'Playing…'; $('vState').className = 'muted';

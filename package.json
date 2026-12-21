@@ -19,7 +19,10 @@
   "dependencies": {
     "electron-updater": "^6.8.11",
     "leaflet": "^1.9.4",
-    "serialport": "^13.0.0"
+    "serialport": "^13.0.0",
+    "sherpa-onnx-node": "1.13.8",
+    "tar": "^7.5.24",
+    "unbzip2-stream": "^1.4.3"
   },
   "devDependencies": {
     "electron": "^45.8.2",
@@ -60,7 +63,8 @@
       ],
       "category": "public.app-category.utilities",
       "identity": "-",
-      "artifactName": "N4JHC-Logger-${version}-mac.${ext}"
+      "artifactName": "N4JHC-Logger-${version}-mac.${ext}",
+      "x64ArchFiles": "**/node_modules/sherpa-onnx-darwin-*/**"
     },
     "npmRebuild": false,
     "directories": {
@@ -84,6 +88,9 @@
         "owner": "joshuacarmack",
         "repo": "n4jhc-logger"
       }
+    ],
+    "asarUnpack": [
+      "node_modules/sherpa-onnx-*/**"
     ]
   }
 }

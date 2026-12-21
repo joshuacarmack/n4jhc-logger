@@ -75,6 +75,10 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # The Mac app is universal: natural voices need sherpa-onnx's native
+      # module for both Intel and Apple silicon, but npm installs only this runner's.
+      - if: runner.os == 'macOS'
+        run: npm install --no-save --force sherpa-onnx-darwin-x64@1.13.8 sherpa-onnx-darwin-arm64@1.13.8
       - run: npm test
       - run: npm run ${{ matrix.script }} -- --publish never
         env:
