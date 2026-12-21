@@ -2,6 +2,7 @@
 
 const { getBand, getMode } = require('./bands');
 const { rulesFor } = require('./rules');
+const { isState } = require('./states');
 
 function field(name, value) {
   if (value === null || value === undefined || value === '') return '';
@@ -18,7 +19,34 @@ function hms(iso) {
   return iso.slice(11, 19).replace(/:/g, '');
 }
 
-// ADIF 3 export. event: { call, gotaCall, class, section, year }.
+// What was sent and received: the contest exchange, or the free-form details of
+// a general contact. ADIF's STATE takes only state and province codes, so any
+// other text in the State box (a country) goes at the end of QTH.
+function exchangeFields(q, event, rules) {
+  if (rules.scoring !== 'none') {
+    return [
+      field('CONTEST_ID', rules.adifContestId),
+      field('CLASS', q.class),
+      field('ARRL_SECT', q.section === 'DX' || q.section === 'MX' ? '' : q.section),
+      field('SRX_STRING', `${q.class} ${q.section}`),
+      field('STX_STRING', [event.class, event.section].filter(Boolean).join(' ')),
+    ];
+  }
+  const coded = isState(q.state);
+  return [
+    field('RST_SENT', q.rst_sent),
+    field('RST_RCVD', q.rst_rcvd),
+    field('NAME', q.name),
+    field('QTH', [q.qth, coded ? '' : q.state].filter(Boolean).join(', ')),
+    field('STATE', coded ? q.state : ''),
+    field('GRIDSQUARE', q.grid),
+    field('COMMENT', q.notes),
+    field('APP_N4JHC_EVENT', rules.name),
+  ];
+}
+
+// ADIF 3 export. event: { call, gotaCall, class, section, year }, and name for
+// general and special event logs.
 function toAdif(qsos, event = {}, { program = 'N4JHC Logger', version = '0.1.0' } = {}) {
   const rules = rulesFor(event);
   const now = new Date().toISOString();
@@ -39,11 +67,7 @@ function toAdif(qsos, event = {}, { program = 'N4JHC Logger', version = '0.1.0' 
       field('FREQ', freqMhz),
       field('STATION_CALLSIGN', stationCall),
       field('OPERATOR', q.operator),
-      field('CONTEST_ID', rules.adifContestId),
-      field('CLASS', q.class),
-      field('ARRL_SECT', q.section === 'DX' || q.section === 'MX' ? '' : q.section),
-      field('SRX_STRING', `${q.class} ${q.section}`),
-      field('STX_STRING', [event.class, event.section].filter(Boolean).join(' ')),
+      ...exchangeFields(q, event, rules),
       field('APP_N4JHC_ID', q.id),
     ].join('').trimEnd() + ' <EOR>\n';
   }

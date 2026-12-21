@@ -175,7 +175,7 @@ async function handleStats(env, url) {
       q(`SELECT COUNT(*) AS total FROM qsos WHERE ${W}`),
       q(`SELECT band, COUNT(*) AS c FROM qsos WHERE ${W} GROUP BY band ORDER BY c DESC`),
       q(`SELECT operator, COUNT(*) AS c FROM qsos WHERE ${W} GROUP BY operator ORDER BY c DESC`),
-      q(`SELECT DISTINCT section FROM qsos WHERE ${W} AND section != '' ORDER BY section`),
+      q(`SELECT section, COUNT(*) AS c FROM qsos WHERE ${W} AND section != '' GROUP BY section ORDER BY section`),
       q(`SELECT COUNT(*) AS cnt FROM qsos WHERE ${W} AND ts_epoch >= CAST(strftime('%s','now') AS INTEGER) - 3600`),
       q(`SELECT call, band, mode, operator, section, ts, station FROM qsos WHERE ${W} ORDER BY ts_epoch DESC LIMIT 20`),
       q(`SELECT COUNT(*) AS cnt FROM qsos WHERE ${W} AND ts_epoch >= CAST(strftime('%s','now') AS INTEGER) - 600`),
@@ -204,13 +204,18 @@ async function handleStats(env, url) {
     return { t: r.bucket, n: running };
   });
 
+  const contest = settings.contest || (event.startsWith('WFD') ? 'WFD' : event.startsWith('SE-') ? 'GENERAL' : 'ARRL-FD');
+  const general = contest === 'GENERAL';
+
   const stats = {
     updated: new Date().toISOString(),
     event,
     total: totalRes.results[0]?.total ?? 0,
     byBand: bandRes.results.map(r => ({ band: r.band, count: r.c })),
     byOperator: opRes.results.map(r => ({ operator: r.operator, count: r.c })),
-    sectionsWorked: sectionRes.results.map(r => r.section).filter(s => VALID_SECTIONS.has(s)),
+    sectionsWorked: general ? [] : sectionRes.results.map(r => r.section).filter(s => VALID_SECTIONS.has(s)),
+    // Special events: state, province or country, sent in the section field.
+    states: general ? sectionRes.results.map(r => ({ state: r.section, count: r.c })) : [],
     rateLastHour: rateHourRes.results[0]?.cnt ?? 0,
     rateLast10: rate10Res.results[0]?.cnt ?? 0,
     qsoPoints,
@@ -218,9 +223,9 @@ async function handleStats(env, url) {
     bonus,
     gotaBonus,
     bonusLines: Array.isArray(settings.bonus_lines) ? settings.bonus_lines : [],
-    score: qsoPoints * powerMult + bonus,
+    score: general ? null : qsoPoints * powerMult + bonus,
     // Winter Field Day: power_mult carries (objective multipliers + 1), bonus is 0.
-    contest: settings.contest || (event.startsWith('WFD') ? 'WFD' : 'ARRL-FD'),
+    contest,
     contestName: settings.contest_name || '',
     om: Number(settings.om) || 0,
     objectiveLines: Array.isArray(settings.objective_lines) ? settings.objective_lines : [],

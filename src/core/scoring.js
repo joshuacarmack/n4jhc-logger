@@ -1,6 +1,6 @@
 'use strict';
 
-const { rulesFor } = require('./rules');
+const { rulesFor, isGeneralId } = require('./rules');
 
 // The dupe key: once per band per mode group. GOTA has its own callsign, so its
 // contacts form a separate dupe space from the main and free VHF stations.
@@ -12,12 +12,14 @@ function dupeKey(q) {
 // Given QSOs (any order, deleted already removed), return the ids that are dupes:
 // every QSO after the first with the same key, by time then id. Two stations that
 // work the same call while the network is split both keep their QSO; the later one
-// is flagged here once the logs meet.
+// is flagged here once the logs meet. General and special event logs have no
+// dupes: working someone again is just another contact.
 function findDupes(qsos) {
   const sorted = [...qsos].sort((a, b) => a.ts_epoch - b.ts_epoch || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const seen = new Set();
   const dupes = new Set();
   for (const q of sorted) {
+    if (isGeneralId(q.event)) continue;
     const k = dupeKey(q);
     if (seen.has(k)) dupes.add(q.id);
     else seen.add(k);
@@ -90,8 +92,20 @@ function objectiveScore(rules, valid, settings, claims) {
   };
 }
 
+// General logging: counts only. total is null because there is no score.
+function countOnly(rules, qsos) {
+  const live = qsos.filter((q) => !q.deleted);
+  const byModeGroup = { PH: 0, CW: 0, DG: 0 };
+  for (const q of live) byModeGroup[q.mode_group] = (byModeGroup[q.mode_group] || 0) + 1;
+  return {
+    contest: rules.contest, qsos: live.length, gotaQsos: 0, dupes: 0, byModeGroup, qsoPoints: 0, multiplier: 1, powerLabel: '',
+    bonus: 0, bonusLines: [], gotaBonus: 0, total: null, dupeIds: new Set(),
+  };
+}
+
 function computeScore(qsos, settings = {}, claims = {}) {
   const rules = rulesFor(settings);
+  if (rules.scoring === 'none') return countOnly(rules, qsos);
   if (rules.scoring === 'objectives') {
     const live = qsos.filter((q) => !q.deleted);
     const dupes = findDupes(live);

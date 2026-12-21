@@ -15,7 +15,9 @@ A networked, offline-first ham radio logger built for W4TRC's ARRL Field Day ope
 - Big needed-sections board in its own window for a second screen or TV (Sections tab › Big needed view, F11 for full screen).
 - Icom IC-7300 over USB: frequency and mode follow the radio, F1 to F8 send CW messages, play the radio's voice memories or speak phone messages with the computer's own voice (no internet needed), and a Stream Deck can trigger them.
 
-Later phases add more radios, a WSJT-X/FT8 feed, general-purpose logging and a web logger for nets.
+- Special event and everyday logging with signal reports, name, city, state and notes, each event in its own log.
+
+Later phases add more radios.
 
 ## Status
 
@@ -26,6 +28,17 @@ Steps 1 to 3 are done: the logger works on one station, syncs across stations on
 Setup › Event › Contest switches every station between ARRL Field Day and Winter Field Day (WFDA). Each contest keeps its own log in the same file, so switching back brings the other log back; logs from before this option count as ARRL Field Day 2026.
 
 In Winter Field Day the logger checks the class as a number plus H, I, O or M (like 2O), accepts MX as a location, warns that FT8/FT4 are not allowed (they score 0 and stay out of the Cabrillo file), and scores QSO points × (objective multipliers + 1). Six bands, twelve bands, multiple modes and QRP are worked out from the log and the Power setting; the other objectives are ticked on the Score tab with a proof note. Cabrillo uses `CONTEST: WFD`. Rules: [WFDA 2027 rules, version 3](https://winterfieldday.org/downloads/2027-rules-v3.pdf) (04 Oct 2026), checked against the logger on 2026-12-20.
+
+## Special events and general logging
+
+Setup › Event › **New special event** takes a name and the callsign used on the air, starts an empty log and switches every station to it. The **General log** in the same list is always there for everyday contacts. Each event's contacts stay in the same file, tagged with the event, so switching back brings any log back. The special event's callsign is kept with the event; the club's Field Day call does not change.
+
+- Only the callsign is required. Signal reports start at 59 or 599; name, city, state or country, and notes are optional. "Tennessee" becomes TN.
+- No scoring and no dupes. A call already in this event's log shows who they were.
+- 60, 30, 17 and 12 m are available here and stay out of the contests.
+- Export ADIF from Setup › Backups and export. A country typed in the state box goes at the end of ADIF's QTH, because its STATE field only takes state and province codes.
+- The public dashboard switches to the special event and shows callsigns, bands, operators, stations and states, with no score. Names, cities and notes are never uploaded, and neither is the General log. The dashboard Worker has to be deployed with this version first. The network admin page shows names too, behind its password.
+- Every station must run a version with this feature. An older one treats the event as Field Day; contacts it received by sync are complete once it is updated.
 
 ## Installing
 

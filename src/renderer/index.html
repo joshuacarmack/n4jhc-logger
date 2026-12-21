@@ -34,8 +34,14 @@
     <div class="entry-row">
       <button id="btnPartial" class="partial-btn" type="button" tabindex="-1" title="Send the partial call with a ? (CW)">?</button>
       <label class="f-call">Call<input id="fCall" autocomplete="off" spellcheck="false"></label>
-      <label class="f-class">Class<input id="fClass" autocomplete="off" spellcheck="false"></label>
-      <label class="f-section">Section<input id="fSection" autocomplete="off" spellcheck="false"></label>
+      <label class="f-class contest-only">Class<input id="fClass" autocomplete="off" spellcheck="false"></label>
+      <label class="f-section contest-only">Section<input id="fSection" autocomplete="off" spellcheck="false"></label>
+      <label class="f-rst general-only">Sent<input id="fRstSent" autocomplete="off" spellcheck="false" maxlength="6"></label>
+      <label class="f-rst general-only">Rcvd<input id="fRstRcvd" autocomplete="off" spellcheck="false" maxlength="6"></label>
+      <label class="f-name general-only">Name<input id="fName" autocomplete="off" spellcheck="false" maxlength="40"></label>
+      <label class="f-qth general-only">QTH (city)<input id="fQth" autocomplete="off" spellcheck="false" maxlength="60"></label>
+      <label class="f-state general-only" title="State or province, or the country for DX">State / country<input id="fState" autocomplete="off" spellcheck="false" maxlength="40"></label>
+      <label class="f-notes general-only">Notes<input id="fNotes" autocomplete="off" maxlength="300"></label>
       <label class="f-band">Band<select id="fBand"></select></label>
       <label class="f-mode">Mode<select id="fMode"></select></label>
       <label class="f-freq">kHz<input id="fFreq" autocomplete="off" inputmode="decimal"></label>
@@ -67,10 +73,10 @@
   <main class="layout">
     <section class="panel log-panel">
       <h2>Log <span id="logCount" class="muted"></span></h2>
-      <div class="log-tools"><input id="logFind" placeholder="Find any QSO: call, section, band, operator…" autocomplete="off" spellcheck="false"><span id="logFindCount" class="muted small"></span></div>
+      <div class="log-tools"><input id="logFind" placeholder="Find any QSO: call, section or state, band, operator…" autocomplete="off" spellcheck="false"><span id="logFindCount" class="muted small"></span></div>
       <div class="table-wrap">
         <table class="log">
-          <thead><tr><th>UTC</th><th>Call</th><th>Cl</th><th>Sec</th><th>Band</th><th>Mode</th><th>Op</th><th></th></tr></thead>
+          <thead id="logHead"></thead>
           <tbody id="logBody"></tbody>
         </table>
       </div>
@@ -80,6 +86,7 @@
       <nav class="tabs" id="tabs">
         <button data-tab="sections" class="active">Sections</button>
         <button data-tab="map">Map</button>
+        <button data-tab="states" class="hidden">States</button>
         <button data-tab="bands">Bands</button>
         <button data-tab="rate">Rate</button>
         <button data-tab="ops">Operators</button>
@@ -100,6 +107,11 @@
       <div class="tab hidden" id="tab-map">
         <div id="map"></div>
         <div class="legend"><span class="sw sw-none"></span>Not worked <span class="sw sw-part"></span>Some sections <span class="sw sw-all"></span>All sections</div>
+      </div>
+
+      <div class="tab hidden" id="tab-states">
+        <p id="statesCount" class="muted"></p>
+        <div id="statesGrid" class="sections-grid states"></div>
       </div>
 
       <div class="tab hidden" id="tab-bands">
@@ -152,12 +164,12 @@
 
       <div class="tab hidden" id="tab-score">
         <div id="scoreDetail" class="score-detail"></div>
-        <p><button id="btnSummary" class="primary">Submission summary…</button> <span class="muted">One printable page with the score, QSOs by band and mode, and every bonus or objective with its proof note, for the entry form.</span></p>
-        <p><button id="btnRecap">Club recap for the website…</button> <span class="muted">After the event: a folder with a Markdown post and a sections map, ready for w4trc.org. It has totals, busiest hour, bands, bonuses and each operator's contacts, by callsign only.</span></p>
-        <h3 id="bonusHead">Bonus checklist</h3>
-        <div id="scoreLock" class="lock-inline hidden"><span>🔒 Bonus claims are locked. Only someone with the settings password can tick bonuses or change proof notes.</span>
+        <p class="contest-only"><button id="btnSummary" class="primary">Submission summary…</button> <span class="muted">One printable page with the score, QSOs by band and mode, and every bonus or objective with its proof note, for the entry form.</span></p>
+        <p><button id="btnRecap">Club recap for the website…</button> <span class="muted">After the event: a folder with a Markdown post<span class="contest-only"> and a sections map</span>, ready for w4trc.org. It has totals, busiest hour, bands<span class="contest-only">, bonuses</span> and each operator's contacts, by callsign only.</span></p>
+        <h3 id="bonusHead" class="contest-only">Bonus checklist</h3>
+        <div id="scoreLock" class="lock-inline contest-only hidden"><span>🔒 Bonus claims are locked. Only someone with the settings password can tick bonuses or change proof notes.</span>
           <span><input id="scoreUnlockPw" type="password" autocomplete="off" placeholder="Settings password"> <button id="btnScoreUnlock">Unlock</button> <span id="scoreUnlockMsg" class="status bad"></span></span></div>
-        <p class="muted" id="bonusHelp">Tick a bonus when it is done and write where the proof is (photo, radiogram, sign-in sheet). Shared by every station. Greyed bonuses don't apply to your class.</p>
+        <p class="muted contest-only" id="bonusHelp">Tick a bonus when it is done and write where the proof is (photo, radiogram, sign-in sheet). Shared by every station. Greyed bonuses don't apply to your class.</p>
         <table id="bonusList" class="bonus-list"></table>
       </div>
 
@@ -245,7 +257,7 @@
           </section>
           <section class="spage hidden" data-page="wsjtx">
             <h2 class="spage-title">WSJT-X <span class="scope">this station</span></h2>
-            <p class="muted">FT8 and FT4 contacts that WSJT-X (or JTDX) logs here go straight into this station's log, with this station's operator, and sync like any other QSO. In WSJT-X: Settings › Reporting › UDP Server <b>127.0.0.1</b>, port <b>the same as below</b> (2237 unless you changed it). Settings › Advanced › Special operating activity: <b>ARRL Field Day</b>, so the class and section come with each contact. Then press Log QSO in WSJT-X as usual.</p>
+            <p class="muted">FT8 and FT4 contacts that WSJT-X (or JTDX) logs here go straight into this station's log, with this station's operator, and sync like any other QSO. In WSJT-X: Settings › Reporting › UDP Server <b>127.0.0.1</b>, port <b>the same as below</b> (2237 unless you changed it). Settings › Advanced › Special operating activity: <b>ARRL Field Day</b>, so the class and section come with each contact (for a special event or the general log, set it to <b>None</b>; the signal reports and grid are logged). Then press Log QSO in WSJT-X as usual.</p>
             <div id="wWarn" class="warnbox hidden"></div>
             <p><label class="inline"><input type="checkbox" id="wEnabled"> Log contacts from WSJT-X</label>
               <label class="inline"><input type="checkbox" id="wFollow"> Band and mode follow WSJT-X (when the radio above isn't connected)</label></p>
@@ -259,15 +271,24 @@
           </section>
           <section class="spage hidden" data-page="event" data-locked>
             <h2 class="spage-title">Event <span class="scope">shared</span></h2>
-            <p><label class="inline">Contest <select id="sEventType"></select></label> <span id="eventCounts" class="muted"></span></p>
+            <p><label class="inline">Now logging <select id="sEventType"></select></label></p>
+            <p id="eventCounts" class="muted"></p>
             <div class="form-grid">
-              <label>Club call<input id="sCall"></label>
+              <label class="general-only span2">Event name<input id="sEventName" class="as-typed" maxlength="60"></label>
+              <label><span id="sCallLabel">Club call</span><input id="sCall"></label>
               <label id="sGotaWrap">GOTA call<input id="sGota"></label>
-              <label><span id="sClassLabel">Class</span><input id="sClass" placeholder="4A"></label>
-              <label>Section<input id="sSection" placeholder="TN"></label>
-              <label>Power<select id="sPower"></select></label>
+              <label class="contest-only"><span id="sClassLabel">Class</span><input id="sClass" placeholder="4A"></label>
+              <label><span id="sSectionLabel">Section</span><input id="sSection" placeholder="TN"></label>
+              <label class="contest-only">Power<select id="sPower"></select></label>
               <label>Club name<input id="sClub"></label>
             </div>
+            <h3>New special event</h3>
+            <p class="muted">Starts an empty log with its own name and callsign and switches every station to it. Contacts take a signal report, name, city, state and notes, with no scoring and no dupes. If the public dashboard is set up, it shows this event too: callsigns, bands, operators and states, never names or notes. The contest logs are kept: pick them again above. <b>Update every station first</b>: versions before special events were added would keep logging as Field Day.</p>
+            <div class="form-grid">
+              <label class="span2">Event name<input id="newEventName" class="as-typed" maxlength="60" placeholder="Club anniversary 2027"></label>
+              <label>Callsign on the air<input id="newEventCall" spellcheck="false" placeholder="W4T"></label>
+            </div>
+            <p><button id="btnNewEvent">Start this event</button></p>
           </section>
           <section class="spage hidden" data-page="station" data-locked>
             <h2 class="spage-title">Station name and role <span class="scope">this station</span></h2>
@@ -298,6 +319,7 @@
           </section>
           <section class="spage hidden" data-page="dashboard" data-locked>
             <h2 class="spage-title">Public dashboard <span class="scope">shared</span></h2>
+            <p id="dashSkipped" class="warnbox hidden">The general log is not sent to the public dashboard. It keeps showing the last event.</p>
             <div class="form-grid">
               <label class="span2">Worker URL<input id="dUrl" placeholder="https://w4trc-fieldday.example.workers.dev"></label>
               <label>Ingest secret<input id="dSecret" type="password" autocomplete="off"></label>
@@ -319,7 +341,7 @@
             <p class="muted">Every 10 minutes this station writes an ADIF copy of the whole log to the backup folder.</p>
             <p>Folder: <span id="backupDir" class="mono"></span> <button id="btnBackupDir">Change…</button> <button id="btnBackupNow">Back up now</button></p>
             <p id="lastBackup" class="muted"></p>
-            <p><button id="btnAdif">Export ADIF…</button> <button id="btnCabrillo">Export Cabrillo…</button></p>
+            <p><button id="btnAdif">Export ADIF…</button> <button id="btnCabrillo" class="contest-only">Export Cabrillo…</button></p>
           </section>
           <section class="spage hidden" data-page="password" data-locked>
             <h2 class="spage-title">Settings password <span class="scope">shared</span></h2>
