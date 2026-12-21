@@ -27,6 +27,7 @@ const { bandForFreq } = require('../core/bandplan');
 const { startControlServer } = require('./control-server');
 const { checkForUpdate, REPO } = require('./update-check');
 const APP_VERSION = require('../../package.json').version;
+const { listContacts, matchesText } = require('../core/contacts');
 const { startAdminServer } = require('../net/admin-server');
 const { WsjtxListener, DEFAULT_PORT: WSJTX_PORT, SPECIAL_OPS, FIELD_DAY_OP } = require('../rig/wsjtx');
 const { logWsjtxQso } = require('../rig/wsjtx-log');
@@ -444,6 +445,7 @@ async function applyAdminServer() {
         port: Number(process.env.N4JHC_ADMIN_PORT) || 47813,
         sync,
         localStatus,
+        contacts: (filter) => listContacts(store.allQsos(), filter),
         checkPassword: checkAdminPassword,
         staticDir: path.join(ROOT, 'src', 'admin'),
       });
@@ -1007,13 +1009,10 @@ function registerIpc() {
   });
   // Find any QSO in the whole log, not just the recent ones, to edit or delete it.
   handle('qso:search', (text) => {
-    const t = String(text || '').trim().toUpperCase();
-    if (!t) return [];
+    if (!String(text || '').trim()) return [];
     const all = store.allQsos();
     const dupes = findDupes(all);
-    const words = t.split(/\s+/);
-    const hit = (q) => words.every((w) => [q.call, q.section, q.band, q.mode, q.operator, q.class, q.station_name].some((f) => String(f || '').toUpperCase().includes(w)));
-    return all.filter(hit).reverse().slice(0, 300).map((q) => ({ ...q, dupe: dupes.has(q.id) }));
+    return all.filter((q) => matchesText(q, text)).reverse().slice(0, 300).map((q) => ({ ...q, dupe: dupes.has(q.id) }));
   });
   handle('window:needed', () => { openNeededWindow(); return true; });
   handle('update:check', () => runUpdateCheck(true));

@@ -13,6 +13,9 @@
 //   POST /api/login        { password } -> session cookie
 //   POST /api/logout
 //   GET  /api/status       every station's status (needs a session)
+//   GET  /api/contacts     this station's copy of the whole log, newest first
+//                         (needs a session; text, band, group, station,
+//                         operator, dupes=1 and limit narrow it)
 
 const http = require('node:http');
 const fs = require('node:fs');
@@ -20,6 +23,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 const SESSION_MS = 12 * 60 * 60 * 1000;
+const MAX_CONTACTS = 20000;
 const COOKIE = 'n4jhc_admin';
 const STATIC = {
   '/': ['index.html', 'text/html; charset=utf-8'],
@@ -76,7 +80,7 @@ function summarize(self, peerStatuses) {
   return { at: Date.now(), viewer: self.id, union, totalChanges: Object.values(union).reduce((a, b) => a + b, 0), stations };
 }
 
-function startAdminServer({ port = 47813, host = '0.0.0.0', sync, localStatus, checkPassword, staticDir }) {
+function startAdminServer({ port = 47813, host = '0.0.0.0', sync, localStatus, contacts, checkPassword, staticDir }) {
   const sessions = new Map(); // token -> expires
   const failures = new Map(); // ip -> [times]
   const loginLog = []; // recent login attempts, for the security panel
@@ -160,6 +164,13 @@ function startAdminServer({ port = 47813, host = '0.0.0.0', sync, localStatus, c
       if (req.method === 'GET' && url.pathname === '/api/status') {
         if (!sessionOk(req)) return send(401, { ok: false, error: 'Log in first' });
         return send(200, { ok: true, value: await gather() });
+      }
+      if (req.method === 'GET' && url.pathname === '/api/contacts') {
+        if (!sessionOk(req)) return send(401, { ok: false, error: 'Log in first' });
+        const p = url.searchParams;
+        const get = (k) => (p.get(k) || '').slice(0, 100);
+        const limit = Math.min(MAX_CONTACTS, Math.max(1, Math.floor(Number(p.get('limit'))) || 200));
+        return send(200, { ok: true, value: contacts({ text: get('text'), band: get('band'), group: get('group'), station: get('station'), operator: get('operator'), dupesOnly: p.get('dupes') === '1', limit }) });
       }
       return send(404, { ok: false, error: 'Not found' });
     } catch (err) {

@@ -1,6 +1,6 @@
 'use strict';
 
-// N4JHC Logger network admin page. Read-only: it only ever GETs /api/status.
+// N4JHC Logger network admin page. Read-only: it only ever GETs /api/status and /api/contacts.
 
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -67,7 +67,7 @@ $('loginForm').addEventListener('submit', async (e) => {
     poll();
   } catch { $('loginMsg').textContent = 'Could not reach the station'; }
 });
-$('btnLogout').addEventListener('click', async () => { await fetch('api/logout', { method: 'POST' }).catch(() => {}); data = null; showLogin(); });
+$('btnLogout').addEventListener('click', async () => { await fetch('api/logout', { method: 'POST' }).catch(() => {}); data = null; resetContacts(); showLogin(); });
 $('btnPause').addEventListener('click', () => { paused = !paused; $('btnPause').textContent = paused ? 'Resume' : 'Pause'; if (!paused) poll(); });
 
 // ---- polling -----------------------------------------------------------------
@@ -141,6 +141,8 @@ function render() {
   renderDetails(d);
   renderSecurity(d);
   renderEvents(d);
+  // The log is fetched only when it changed, not on every refresh.
+  if (logVersion(d) !== contactsFor) loadContacts();
 }
 
 function tile(label, value, sub, cls = '') {
@@ -230,6 +232,91 @@ function renderOperators(d) {
     <td class="num">${o.last60}</td><td class="num">${o.perHour}</td><td class="num">${o.bestHour.count}</td>
     <td>${o.lastAt ? `${esc(utcTime(o.lastAt))} <span class="muted small">${esc(o.lastStation)}</span>` : ''}</td></tr>`).join('') || `<tr><td colspan="${head.length}" class="muted">No QSOs yet.</td></tr>`}</tbody>`;
 }
+
+// ---- contacts ------------------------------------------------------------------
+// The whole log as held by the station this page is opened on. It filters and
+// sends a page at a time, so a big log stays quick over Tailscale.
+const PAGE = 200;
+const ALL = 20000;
+let contactsFor = null; // log version the shown contacts belong to
+let contactsLimit = PAGE;
+let contactsReq = 0;
+const CONTACT_FILTERS = ['cText', 'cBand', 'cGroup', 'cStation', 'cOperator'];
+
+const logVersion = (d) => JSON.stringify([self(d).event.id, self(d).vector]);
+
+// Logging out takes the contacts off the page too.
+function resetContacts() {
+  contactsReq += 1;
+  contactsFor = null;
+  contactsLimit = PAGE;
+  $('contacts').innerHTML = '';
+  $('contactsCount').textContent = '';
+  $('contactsMore').classList.add('hidden');
+}
+
+async function loadContacts() {
+  if (!data) return;
+  const version = logVersion(data);
+  contactsFor = version;
+  const req = ++contactsReq;
+  const p = new URLSearchParams({
+    text: $('cText').value, band: $('cBand').value, group: $('cGroup').value, station: $('cStation').value,
+    operator: $('cOperator').value, dupes: $('cDupes').checked ? '1' : '', limit: contactsLimit,
+  });
+  try {
+    const r = await fetch(`api/contacts?${p}`, { cache: 'no-store' });
+    if (req !== contactsReq) return; // a newer search is on its way
+    if (r.status === 401) { showLogin(); return; }
+    const j = await r.json();
+    if (req !== contactsReq) return;
+    if (!j.ok) throw new Error(j.error);
+    renderContacts(j.value);
+  } catch {
+    if (req !== contactsReq) return;
+    contactsFor = null; // try again on the next refresh
+    $('contactsCount').innerHTML = '<span class="bad">✗ Could not load the contacts, trying again</span>';
+  }
+}
+
+function fillChoices(id, all, values) {
+  const sel = $(id);
+  const cur = sel.value;
+  // Keep a picked filter even if its last contact was just deleted.
+  const list = cur && !values.includes(cur) ? [...values, cur] : values;
+  const want = JSON.stringify(list);
+  if (sel.dataset.list === want) return;
+  sel.innerHTML = `<option value="">${esc(all)}</option>${list.map((v) => `<option value="${esc(v)}">${esc(v)}</option>`).join('')}`;
+  sel.value = cur;
+  sel.dataset.list = want;
+}
+
+const utcDay = (ms) => new Date(ms).toISOString().slice(5, 10);
+
+function renderContacts(c) {
+  fillChoices('cBand', 'All bands', c.choices.bands);
+  fillChoices('cStation', 'All stations', c.choices.stations);
+  fillChoices('cOperator', 'All operators', c.choices.operators);
+  const behind = self(data).behind;
+  const counts = c.matched === c.total ? `${num(c.total)} in the log` : `${num(c.matched)} of ${num(c.total)} match`;
+  $('contactsCount').textContent = `${counts}${c.rows.length < c.matched ? `, newest ${num(c.rows.length)} shown` : ', newest first'}${behind ? ` · this station is still missing ${num(behind)} change${behind === 1 ? '' : 's'} from the others` : ''}`;
+  $('contacts').innerHTML = `<thead><tr><th>Time (UTC)</th><th>Call</th><th>Class</th><th>Section</th><th>Band</th><th>Mode</th><th class="num">kHz</th><th>Operator</th><th>Station</th></tr></thead><tbody>${c.rows.map((q) => `
+    <tr class="${q.dupe ? 'dupe' : ''}"><td class="mono"><span class="muted">${esc(utcDay(q.ts_epoch))}</span> ${esc(utcTime(q.ts_epoch))}</td>
+    <td class="mono"><span class="name">${esc(q.call)}</span>${q.dupe ? ' <span class="badge dupe">DUPE</span>' : ''}</td>
+    <td class="mono">${esc(q.class)}</td><td class="mono">${esc(q.section)}</td><td class="mono">${esc(q.band)}</td><td class="mono">${esc(q.mode)}</td>
+    <td class="num">${q.freq_khz == null ? '' : esc(Number(q.freq_khz).toFixed(1))}</td>
+    <td class="mono">${esc(q.operator)}</td><td>${esc(q.station_name)}${q.role && q.role !== 'main' ? `<span class="badge">${esc(q.role.toUpperCase())}</span>` : ''}</td></tr>`).join('')
+    || `<tr><td colspan="9" class="muted">${c.total ? 'No contacts match.' : 'No contacts yet.'}</td></tr>`}</tbody>`;
+  $('contactsMore').classList.toggle('hidden', c.rows.length >= c.matched || contactsLimit >= ALL);
+}
+
+let findTimer = null;
+function filterContacts() { clearTimeout(findTimer); contactsLimit = PAGE; loadContacts(); }
+$('cText').addEventListener('input', () => { clearTimeout(findTimer); findTimer = setTimeout(filterContacts, 200); });
+for (const id of ['cBand', 'cGroup', 'cStation', 'cOperator', 'cDupes']) $(id).addEventListener('change', filterContacts);
+$('cClear').addEventListener('click', () => { for (const id of CONTACT_FILTERS) $(id).value = ''; $('cDupes').checked = false; filterContacts(); });
+$('cMore').addEventListener('click', () => { contactsLimit += PAGE; loadContacts(); });
+$('cAll').addEventListener('click', () => { contactsLimit = ALL; loadContacts(); });
 
 function renderMesh(d) {
   const st = d.stations;

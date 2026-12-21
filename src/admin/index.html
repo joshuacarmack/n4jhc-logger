@@ -40,6 +40,19 @@
     <div class="scroll"><table id="opsAir" class="grid"></table></div>
     <div class="scroll"><table id="opsTable" class="grid"></table></div>
 
+    <h2>Contacts <span id="contactsCount" class="muted small"></span></h2>
+    <div class="filters">
+      <input id="cText" type="search" placeholder="Find call, section, operator…" aria-label="Find contacts" autocomplete="off" spellcheck="false">
+      <select id="cBand" aria-label="Band"><option value="">All bands</option></select>
+      <select id="cGroup" aria-label="Mode"><option value="">All modes</option><option value="CW">CW</option><option value="PH">Phone</option><option value="DG">Digital</option></select>
+      <select id="cStation" aria-label="Station"><option value="">All stations</option></select>
+      <select id="cOperator" aria-label="Operator"><option value="">All operators</option></select>
+      <label><input id="cDupes" type="checkbox"> Dupes only</label>
+      <button id="cClear">Clear</button>
+    </div>
+    <div class="scroll contacts"><table id="contacts" class="grid"></table></div>
+    <div id="contactsMore" class="more hidden"><button id="cMore">Show 200 more</button> <button id="cAll">Show all</button></div>
+
     <h2>Connection mesh <span class="muted small">who can reach whom, round trip time of the last sync pull</span></h2>
     <div class="scroll"><table id="mesh" class="mesh"></table></div>
 

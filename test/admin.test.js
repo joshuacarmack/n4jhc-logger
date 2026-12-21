@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const { listContacts } = require('../src/core/contacts');
 const { LogStore } = require('../src/core/log-store');
 const { SyncNode } = require('../src/net/sync-node');
 const { startAdminServer, summarize } = require('../src/net/admin-server');
@@ -35,6 +36,7 @@ test('admin page: login, every station in one status, refused keys counted', asy
   const admin = await startAdminServer({
     port: 0, host: '127.0.0.1', sync: a.node,
     localStatus: () => ({ id: a.store.stationId, vector: a.store.syncVector(), station: { name: 'A' }, sync: a.node.adminStats(), log: { qsos: a.store.allQsos().length } }),
+    contacts: (filter) => listContacts(a.store.allQsos(), filter),
     checkPassword: (pw) => (pw === 'secret' ? { ok: true } : { ok: false, reason: 'Wrong password' }),
     staticDir: path.join(__dirname, '..', 'src', 'admin'),
   });
@@ -48,6 +50,7 @@ test('admin page: login, every station in one status, refused keys counted', asy
     assert.equal(page.status, 200);
     assert.match(page.headers.get('content-security-policy'), /script-src 'self'/);
     assert.equal((await fetch(`${base}/api/status`)).status, 401);
+    assert.equal((await fetch(`${base}/api/contacts`)).status, 401);
 
     const bad = await fetch(`${base}/api/login`, { method: 'POST', body: JSON.stringify({ password: 'nope' }) });
     assert.equal(bad.status, 403);
@@ -72,6 +75,10 @@ test('admin page: login, every station in one status, refused keys counted', asy
     assert.ok(link.link.pullsOk > 0 && link.link.rttMs != null);
     assert.ok(v.stations.find((s) => s.self).sync.stats.rejected.recent[0].reason.includes('event key'));
     assert.ok(v.admin === undefined && v.stations[0].admin.logins.length === 2, 'login attempts recorded');
+
+    // A contact logged on B is listed on A's page.
+    const list = await (await fetch(`${base}/api/contacts?text=k1a&band=20m`, { headers: { cookie } })).json();
+    assert.deepEqual(list.value.rows.map((q) => q.call), ['K1AAA']);
 
     // Too many wrong passwords from one address are slowed down.
     for (let i = 0; i < 5; i++) await fetch(`${base}/api/login`, { method: 'POST', body: JSON.stringify({ password: 'x' }) });
