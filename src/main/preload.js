@@ -56,6 +56,7 @@ contextBridge.exposeInMainWorld('logger', {
   onVoiceStop: (fn) => ipcRenderer.on('voice:stop', (_e, msg) => fn(msg)),
   setBonusNote: call('bonus:note'),
   exportSummary: call('summary:export'),
+  exportRecap: call('recap:export'),
   searchQsos: call('qso:search'),
   openNeeded: call('window:needed'),
   checkUpdate: call('update:check'),

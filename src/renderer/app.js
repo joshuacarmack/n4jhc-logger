@@ -1384,6 +1384,12 @@ function wire() {
       if (r) setStatus(r.warnings.length ? `Summary saved to ${r.file}. Check: ${r.warnings.join(' ')}` : `Summary saved to ${r.file} and opened for printing`, r.warnings.length ? 'warn' : 'good');
     } catch (err) { setStatus(err.message, 'bad'); }
   });
+  $('btnRecap').addEventListener('click', async () => {
+    try {
+      const r = await call(api.exportRecap());
+      if (r) setStatus(`Recap saved to ${r.dir}.${r.warnings.length ? ` Check: ${r.warnings.join(' ')}` : ''}`, r.warnings.length ? 'warn' : 'good');
+    } catch (err) { setStatus(err.message, 'bad'); }
+  });
   F.call.addEventListener('input', () => { api.setEntryCall(F.call.value.trim()); if (!$('tab-keyer').classList.contains('hidden')) renderKeyer(); });
   $('opsTable').addEventListener('click', (e) => {
     const tr = e.target.closest('tr[data-op]');

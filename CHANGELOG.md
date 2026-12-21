@@ -16,6 +16,7 @@ bump `version` in package.json to match, and run the release workflow.
 - F1–F8 have their own set of messages for these logs ("CQ, CQ, CQ, this is…"), so the Field Day messages stay as they are. WSJT-X contacts log with their reports and grid; no Field Day activity setting needed.
 - ADIF export carries the reports, name, city, state and notes. The public dashboard shows a board for the special event (contacts, bands, operators, states, no score); names, cities and notes are never sent, and the General log is not sent at all.
 - Update every station before starting a special event: a station on an older version would keep logging as Field Day.
+- Club recap for the website: after the event, **Club recap for the website…** on the Score tab saves a folder with a Markdown post (`index.md`) and a sections map picture, laid out like the 2026 Field Day recap on w4trc.org. It has the totals, busiest hour, band breakdown, bonuses, sections and each operator's contacts, by callsign only. It works for special events too, with states instead of sections. It is marked as a draft, so nothing shows on the site until you add your story and remove `draft: true`.
 
 ## 0.1.7 - 2026-12-21
 

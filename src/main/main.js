@@ -5,6 +5,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const { app, BrowserWindow, ipcMain, dialog, shell, powerMonitor } = require('electron');
 const { buildSummary, bonusChecklist } = require('../core/summary');
+const { buildRecap } = require('../core/recap');
+const { sectionMapSvg } = require('../core/section-map-svg');
 const { findDupes } = require('../core/scoring');
 const { LogStore, ValidationError } = require('../core/log-store');
 const { buildStats } = require('../core/stats');
@@ -354,6 +356,10 @@ function handle(channel, fn) {
       return { ok: false, error: err.message || String(err) };
     }
   });
+}
+
+function readSectionShapes() {
+  return JSON.parse(fs.readFileSync(path.join(ROOT, 'assets', 'geo', 'sections.geojson'), 'utf8'));
 }
 
 function writeAtomic(file, text) {
@@ -1093,6 +1099,20 @@ function registerIpc() {
     shell.openPath(r.filePath); // opens in the browser, ready to print or save as PDF
     return { file: r.filePath, warnings: sum.warnings };
   });
+  // The website post is a folder with index.md and its pictures. An earlier recap
+  // may have been edited by hand, so never write into a folder that exists.
+  handle('recap:export', async () => {
+    const recap = buildRecap({ qsos: store.allQsos(), event: event(), claims: claims(), operators: operators() });
+    const r = await dialog.showOpenDialog(win, { title: 'Where should the recap folder go?', buttonLabel: 'Save recap here', properties: ['openDirectory', 'createDirectory'], defaultPath: app.getPath('documents') });
+    if (r.canceled || !r.filePaths[0]) return null;
+    let dir = path.join(r.filePaths[0], recap.slug);
+    for (let n = 2; fs.existsSync(dir); n++) dir = path.join(r.filePaths[0], `${recap.slug}-${n}`);
+    if (recap.mapFile) writeAtomic(path.join(dir, recap.mapFile), sectionMapSvg(readSectionShapes(), recap.sections));
+    const file = path.join(dir, 'index.md');
+    writeAtomic(file, recap.markdown);
+    shell.showItemInFolder(file);
+    return { dir, warnings: recap.warnings };
+  });
   // Find any QSO in the whole log, not just the recent ones, to edit or delete it.
   handle('qso:search', (text) => {
     if (!String(text || '').trim()) return [];
@@ -1153,7 +1173,7 @@ function registerIpc() {
   });
 
   // Map shapes ship inside the app, so the map works with no internet.
-  handle('geo:get', () => JSON.parse(fs.readFileSync(path.join(ROOT, 'assets', 'geo', 'sections.geojson'), 'utf8')));
+  handle('geo:get', () => readSectionShapes());
 }
 
 function createWindow() {
