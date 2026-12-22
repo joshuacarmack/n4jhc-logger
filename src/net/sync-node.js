@@ -231,8 +231,11 @@ class SyncNode extends EventEmitter {
     this.timers = [];
     if (this.udp) { try { this.udp.close(); } catch { /* closed */ } this.udp = null; }
     if (this.server) {
-      await new Promise((r) => this.server.close(() => r()));
-      this.server.closeAllConnections?.();
+      // Drop open connections now: close() waits for them, and one a peer opened
+      // without sending anything would keep it waiting for good.
+      const closed = new Promise((r) => this.server.close(() => r()));
+      this.server.closeAllConnections();
+      await closed;
       this.server = null;
     }
   }

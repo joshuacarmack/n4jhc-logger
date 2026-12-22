@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const net = require('node:net');
 const { LogStore } = require('../src/core/log-store');
 const { SyncNode, parseHostPort } = require('../src/net/sync-node');
 
@@ -86,6 +87,18 @@ test('a station with the wrong event key gets nothing', async () => {
     assert.equal(nodes[1].store.allQsos().length, 0);
     assert.match(nodes[1].node.peerList()[0].lastError, /Event key/);
   } finally { await shutdown(nodes); }
+});
+
+test('stopping does not wait for a connection that never sends anything', async () => {
+  const [a] = await cluster(1);
+  const idle = net.connect(a.node.port, '127.0.0.1');
+  idle.on('error', () => {});
+  await new Promise((r) => idle.once('connect', r));
+  await wait(50); // let the server accept it
+  const stopped = a.node.stop().then(() => true);
+  assert.ok(await Promise.race([stopped, wait(2000).then(() => false)]), 'stopped within 2 seconds');
+  idle.destroy();
+  a.store.close();
 });
 
 test('parses manual peer addresses', () => {
