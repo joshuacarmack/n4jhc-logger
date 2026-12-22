@@ -8,7 +8,7 @@ To release: add your changes under **Unreleased** as you go. When releasing,
 rename that heading to the new version and date (`## 0.1.4 - 2026-12-21`),
 bump `version` in package.json to match, and run the release workflow.
 
-## Unreleased
+## 0.1.10 - 2026-12-21
 
 - New Print and QSL page in Setup, for special events, the General log and the contests. Anyone can use it, no settings password needed. It works with no internet and makes PDFs to print:
   - **QSL labels** to stick on cards, on Avery 5160, 5161, 5162 or 5163 sheets (or any brand that matches them). Each station gets a label with the date, UTC time, band, mode, signal report and our call. Several contacts with one station share a label, and you can start partway down a used sheet.
