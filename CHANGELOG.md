@@ -8,6 +8,10 @@ To release: add your changes under **Unreleased** as you go. When releasing,
 rename that heading to the new version and date (`## 0.1.4 - 2026-12-21`),
 bump `version` in package.json to match, and run the release workflow.
 
+## 0.1.11 - 2026-12-21
+
+- The logger has its own icon instead of the Electron one: a white antenna tower on blue, standing on a logged contact. You'll see it on the installer, the desktop and Start menu shortcuts, the taskbar and the Mac Dock, and on the browser tab of the admin dashboard.
+
 ## 0.1.10 - 2026-12-21
 
 - New Print and QSL page in Setup, for special events, the General log and the contests. Anyone can use it, no settings password needed. It works with no internet and makes PDFs to print:

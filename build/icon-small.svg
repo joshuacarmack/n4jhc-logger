@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- The same icon with less detail, for 16 to 32 pixels (taskbar, title bar, browser tab). -->
+  <rect width="32" height="32" rx="6" fill="#0a4bd0"/>
+  <g fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke-width="2.6" d="M8 4.5A10.5 10.5 0 0 0 8 17.5M24 4.5A10.5 10.5 0 0 1 24 17.5"/>
+    <path stroke-width="3" d="M16 11 9.5 27.5M16 11 22.5 27.5M12.5 21.5H19.5"/>
+  </g>
+  <circle cx="16" cy="10.5" r="3.6" fill="#fff"/>
+</svg>
