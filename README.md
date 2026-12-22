@@ -72,6 +72,10 @@ The first time the app starts on Windows, the firewall asks whether to allow it 
 
 Every station keeps the whole log, so any station can be unplugged: the others carry on, and it catches up when it comes back. Every station with internet uploads to the dashboard, and the Worker keeps one copy of each QSO.
 
+### Battery warning
+
+When a station's computer loses outside power, a bar across the top of that logger says so at once, with the charge and time left when the computer reports them. It gets more urgent at 30% and turns red at 15%. **OK** hides it until the next step; a badge at the top stays until the power is back. It is silent on purpose: with the radio as the computer's sound device, a beep could go on the air. The admin dashboard also lists stations on battery. The steps are in `src/core/power.js`.
+
 ### Ready check
 
 Before the event, turn every station on, connect the radios and open the **Ready check** tab on any of them. Each station gets a row: on, newest version, synced, same event, settings password set, radio connected, dashboard connected. Below it is what to fix (✗) and what is worth a look (⚠), such as a station with no radio set up. **Check again** also asks GitHub for the newest version. Stations heard in the last 60 days stay listed when they are off; **Remove** takes one off until it comes back. The next contest's dates come from `EVENT_CHOICES` in `src/core/rules.js`. Error details show only while settings are unlocked.

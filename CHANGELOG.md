@@ -18,6 +18,7 @@ bump `version` in package.json to match, and run the release workflow.
   - F1 calls CQ POTA and F8 sends your park number. These messages are separate from the Field Day and special event ones.
   - It is not sent to the public dashboard. Update every station before using it.
 - Fixed: for a special event, the Ready check said the public dashboard was not used, even when it was set up.
+- Battery warning: when a station's computer loses outside power, a bar across the top tells the operator right away, with the charge and about how long is left. It gets more urgent at 30% and turns red at 15%. **OK** hides it until the next step, a small battery badge stays at the top, and both go away when the power is back. It makes no sound, so nothing can go out over the radio.
 
 ## 0.1.12 - 2026-12-21
 

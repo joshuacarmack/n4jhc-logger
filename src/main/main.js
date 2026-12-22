@@ -38,6 +38,7 @@ const { listHistory } = require('../core/history');
 const { startAdminServer, gatherStations } = require('../net/admin-server');
 const { buildReadiness } = require('../core/readiness');
 const { checkLog } = require('../core/log-check');
+const { powerView } = require('../core/power');
 const { WsjtxListener, DEFAULT_PORT: WSJTX_PORT, SPECIAL_OPS, FIELD_DAY_OP } = require('../rig/wsjtx');
 const { logWsjtxQso } = require('../rig/wsjtx-log');
 
@@ -495,6 +496,26 @@ function adminUrls() {
   return interfaces().map((i) => ({ url: `http://${i.address}:${adminServer.port}/`, name: i.name, tailscale: i.tailscale }));
 }
 
+// ---- battery warning ---------------------------------------------------------
+// Whether there is outside power comes from the system. The charge and time left
+// only Chromium knows (navigator.getBattery), so the window reports them.
+let battery = { pct: null, minutes: null, dismissed: null };
+
+function isOnBattery() {
+  try { return powerMonitor.isOnBatteryPower(); } catch { return null; /* not supported */ }
+}
+
+function currentPower() {
+  const onBattery = isOnBattery();
+  if (!onBattery) battery.dismissed = null; // the next outage warns again
+  return powerView({ ...battery, onBattery });
+}
+
+function watchPower() {
+  const tell = () => { if (win && !win.isDestroyed()) win.webContents.send('power:changed'); };
+  for (const ev of ['on-battery', 'on-ac', 'resume']) powerMonitor.on(ev, tell);
+}
+
 // This station's status for the admin dashboard. No secrets: no event key,
 // ingest secret, password hash or control key.
 function localStatus() {
@@ -510,8 +531,7 @@ function localStatus() {
   const dash = dashboard();
   let dashHost = '';
   try { dashHost = dash.url ? new URL(dash.url).host : ''; } catch { dashHost = dash.url; }
-  let onBattery = null;
-  try { onBattery = powerMonitor.isOnBatteryPower(); } catch { /* not supported */ }
+  const onBattery = isOnBattery();
   const net = networkState({ full: true });
   return {
     id: store.stationId,
@@ -1270,6 +1290,11 @@ function registerIpc() {
     theme: station().theme,
   }));
   handle('visitor:map', () => sectionMapShapes(readSectionShapes()));
+  handle('power:get', ({ pct, minutes } = {}) => {
+    battery = { ...battery, pct: Number.isFinite(pct) ? pct : null, minutes: Number.isFinite(minutes) ? minutes : null };
+    return currentPower();
+  });
+  handle('power:dismiss', () => { battery.dismissed = currentPower()?.stage || null; return currentPower(); });
   handle('update:check', () => runUpdateCheck(true));
   handle('update:install', () => {
     if (!autoUpdater || !autoState || autoState.status !== 'downloaded') throw new Error('No update is ready to install');
@@ -1433,6 +1458,7 @@ app.whenReady().then(() => {
   });
   uploader.start();
   createWindow();
+  watchPower();
   setupAutoUpdater();
   setTimeout(() => runUpdateCheck().catch(() => {}), 20000);
   setInterval(() => runUpdateCheck().catch(() => {}), UPDATE_EVERY_MS);
