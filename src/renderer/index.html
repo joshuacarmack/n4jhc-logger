@@ -25,10 +25,12 @@
     </div>
     <div class="clock"><div id="clockUtc" class="utc"></div><div id="clockLocal" class="local"></div></div>
     <div class="netbadge" id="netBadge"></div>
+    <div class="netbadge hidden" id="powerBadge" title="This computer has no outside power"></div>
     <div class="score" id="scoreSummary"></div>
     <button id="btnTheme" class="theme-toggle" title="Switch between the high-contrast day theme and the dim night theme">Night</button>
   </header>
 
+  <div id="powerBar" class="powerbar hidden" role="alert"><span class="msg"><b id="powerTitle"></b> <span id="powerText"></span></span><button id="powerOk" title="Hide this until the battery gets lower">OK</button></div>
   <div id="updateBar" class="updatebar hidden"></div>
   <section class="entry" id="entry">
     <div class="entry-row">

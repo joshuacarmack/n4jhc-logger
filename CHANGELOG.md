@@ -11,6 +11,7 @@ bump `version` in package.json to match, and run the release workflow.
 ## Unreleased
 
 - Kenwood radios work too: TS-480, TS-590S, TS-590SG, TS-890S, TS-990S and TS-2000. In Setup › Radio pick **Kenwood** and the port, and the logger finds the model and speed by itself. Band, mode and frequency follow the radio, F1 to F8 send CW, and in phone they play the radio's voice memories or speak the message. Not yet tried on a real Kenwood, so test yours before an event.
+- Battery warning: when a station's computer loses outside power, a bar across the top tells the operator right away, with the charge and about how long is left. It gets more urgent at 30% and turns red at 15%. **OK** hides it until the next step, a small battery badge stays at the top, and both go away when the power is back. It makes no sound, so nothing can go out over the radio.
 
 ## 0.1.12 - 2026-12-21
 
