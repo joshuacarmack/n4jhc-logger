@@ -8,6 +8,14 @@ To release: add your changes under **Unreleased** as you go. When releasing,
 rename that heading to the new version and date (`## 0.1.4 - 2026-12-21`),
 bump `version` in package.json to match, and run the release workflow.
 
+## Unreleased
+
+- New Print tab for special events, the General log and the contests. It works with no internet and makes PDFs to print:
+  - **QSL labels** to stick on cards, on Avery 5160, 5161, 5162 or 5163 sheets (or any brand that matches them). Each station gets a label with the date, UTC time, band, mode, signal report and our call. Several contacts with one station share a label, and you can start partway down a used sheet.
+  - **QSL card list**: who to send cards to, one line per station, with boxes to tick for sent and received. Mailing addresses are not in the log.
+  - **Contact report**: every contact in order with its details.
+  - Print everyone, only the calls you type, or a range of dates.
+
 ## 0.1.9 - 2026-12-21
 
 - The admin dashboard has a new Edits and deletes list: every contact that was changed or deleted at any station, when, by which operator and at which station, with the old and new values and who logged it first. Find by call, or show only deletes, one station or one operator. Changes made before this version are listed too, with the station but not the operator. Update every station so each one records who made its changes.

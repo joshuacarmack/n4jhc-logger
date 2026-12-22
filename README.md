@@ -15,6 +15,7 @@ A networked, offline-first ham radio logger built for W4TRC's ARRL Field Day ope
 - Big needed-sections board in its own window for a second screen or TV (Sections tab › Big needed view, F11 for full screen).
 - Icom IC-7300 over USB: frequency and mode follow the radio, F1 to F8 send CW messages, play the radio's voice memories or speak phone messages with the computer's own voice (no internet needed), and a Stream Deck can trigger them.
 
+- Printable QSL card labels (Avery 5160 to 5163), a QSL card list and a contact report, as PDFs made offline (Print tab).
 - Special event and everyday logging with signal reports, name, city, state and notes, each event in its own log.
 
 Later phases add more radios.
@@ -38,6 +39,7 @@ Setup › Event › **New special event** takes a name and the callsign used on 
 - 60, 30, 17 and 12 m are available here and stay out of the contests.
 - Export ADIF from Setup › Backups and export. A country typed in the state box goes at the end of ADIF's QTH, because its STATE field only takes state and province codes.
 - The public dashboard switches to the special event and shows callsigns, bands, operators, stations and states, with no score. Names, cities and notes are never uploaded, and neither is the General log. The dashboard Worker has to be deployed with this version first. The network admin page shows names too, behind its password.
+- The Print tab makes QSL labels, a list of who to send cards to, and a contact report as PDFs. The label sheets are US Letter; print them at Actual size, with a test on plain paper first.
 - Every station must run a version with this feature. An older one treats the event as Field Day; contacts it received by sync are complete once it is updated.
 
 ## Installing

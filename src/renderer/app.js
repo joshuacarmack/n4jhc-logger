@@ -995,6 +995,55 @@ function renderUpdate() {
   $('uState').textContent = `This station runs ${u.current}. ` + (dl || (a ? `${a.version} is available.` : u.lastChecked ? `Up to date as of ${new Date(u.lastChecked).toLocaleTimeString()}.` : u.checks ? 'Not checked yet (needs internet).' : 'Checks are off.'));
 }
 
+// ---- print tab ------------------------------------------------------------
+const PRINT_KEEP = ['pSheet', 'pClosing', 'pNudgeX', 'pNudgeY']; // depend on the labels and printer, so remembered
+
+function printOptions() {
+  return {
+    calls: $('pCalls').value, from: $('pFrom').value, to: $('pTo').value,
+    sheet: $('pSheet').value, closing: $('pClosing').value, start: $('pStart').value,
+    nudgeX: $('pNudgeX').value, nudgeY: $('pNudgeY').value, outlines: $('pOutlines').checked,
+  };
+}
+
+async function renderPrint() {
+  if ($('tab-print').classList.contains('hidden')) return;
+  const seq = S.printSeq = (S.printSeq || 0) + 1;
+  const n = await call(api.countPrint(printOptions()));
+  if (seq !== S.printSeq) return; // a newer count is on its way
+  const many = (count, one) => `${count} ${one}${count === 1 ? '' : 's'}`;
+  $('pLog').textContent = `from ${S.state.event.name || S.static.contestName}`;
+  $('pCount').textContent = n.contacts ? `${many(n.contacts, 'contact')} with ${many(n.stations, 'station')}` : 'No contacts match.';
+  $('pLabels').textContent = n.labels ? `${many(n.labels, 'label')} on ${many(n.sheets, 'sheet')}` : '';
+  $('pStart').max = n.perSheet;
+  $('pMissing').textContent = `Not in this log${$('pFrom').value || $('pTo').value ? ' on those dates' : ''}: ${n.notFound.join(', ')}`;
+  $('pMissing').classList.toggle('hidden', !n.notFound.length);
+  document.querySelectorAll('[data-print]').forEach((b) => { b.disabled = !n.contacts; });
+}
+
+function wirePrint() {
+  const update = () => renderPrint().catch((err) => setStatus(err.message, 'bad'));
+  for (const id of PRINT_KEEP) {
+    const kept = localStorage.getItem(`print.${id}`);
+    if (kept !== null) $(id).value = kept;
+    if ($(id).tagName === 'SELECT' && !$(id).value) $(id).selectedIndex = 0;
+  }
+  $('tab-print').addEventListener('input', (e) => {
+    if (PRINT_KEEP.includes(e.target.id)) localStorage.setItem(`print.${e.target.id}`, e.target.value);
+    update();
+  });
+  $('tab-print').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-print]');
+    if (!b) return;
+    b.disabled = true;
+    try {
+      const file = await call(api.savePrint(b.dataset.print, printOptions()));
+      if (file) setStatus(`Saved ${file} and opened it.${b.dataset.print === 'labels' ? ' Print it at Actual size (100%).' : ''}`, 'good');
+    } catch (err) { setStatus(err.message, 'bad'); }
+    update();
+  });
+}
+
 function renderAll(flash) {
   renderHeader();
   renderParked();
@@ -1005,6 +1054,7 @@ function renderAll(flash) {
   renderScore();
   renderSetup();
   renderMap();
+  renderPrint().catch((err) => setStatus(err.message, 'bad'));
   renderBandPlan();
   renderNetwork();
   renderRate();
@@ -1261,6 +1311,7 @@ function wire() {
     document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('active', x === b));
     document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('hidden', t.id !== `tab-${b.dataset.tab}`));
     if (b.dataset.tab === 'setup') renderRigSetup();
+    if (b.dataset.tab === 'print') renderPrint().catch((err) => setStatus(err.message, 'bad'));
     if (b.dataset.tab === 'map') initMap().catch((err) => setStatus(`Map failed: ${err.message}`, 'bad'));
   });
   $('neededOnly').addEventListener('change', () => renderSections());
@@ -1530,6 +1581,9 @@ function buildStaticUi() {
   }
   if (S.staticWired) return;
   S.staticWired = true;
+  $('pSheet').innerHTML = S.static.labelSheets.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
+  $('pClosing').innerHTML = S.static.labelClosings.map((c) => `<option value="${c.id}">${esc(c.text)}</option>`).join('');
+  wirePrint();
   $('bonusList').addEventListener('change', async (e) => {
     try {
       const n = e.target.closest('[data-note]');

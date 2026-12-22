@@ -403,6 +403,10 @@ body.general .contest-only, body:not(.general) .general-only { display: none !im
 .entry-row .f-notes { flex: 1; }
 .entry-row .f-notes input { width: 100%; min-width: 180px; }
 .entry-row .f-name input, .entry-row .f-qth input, .entry-row .f-notes input { text-transform: none; font-family: inherit; font-size: 19px; }
+.print-count { font-weight: 700; }
+#tab-print .form-grid { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); margin-bottom: 10px; }
+#tab-print .form-grid > label { min-width: 0; }
+#tab-print .form-grid select, #tab-print .form-grid input { width: 100%; }
 .form-grid input.as-typed { text-transform: none; }
 .sections-grid.states { grid-template-columns: 1fr; }
 .sec i { font-style: normal; font-weight: 400; margin-left: 4px; }
