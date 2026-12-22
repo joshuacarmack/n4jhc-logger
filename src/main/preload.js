@@ -60,6 +60,8 @@ contextBridge.exposeInMainWorld('logger', {
   setBonusNote: call('bonus:note'),
   exportSummary: call('summary:export'),
   exportRecap: call('recap:export'),
+  countPrint: call('print:count'),
+  savePrint: call('print:save'),
   searchQsos: call('qso:search'),
   openNeeded: call('window:needed'),
   checkUpdate: call('update:check'),

@@ -6,6 +6,7 @@ const os = require('node:os');
 const { app, BrowserWindow, ipcMain, dialog, shell, powerMonitor } = require('electron');
 const { buildSummary, bonusChecklist } = require('../core/summary');
 const { buildRecap } = require('../core/recap');
+const { LABEL_SHEETS, CLOSINGS, countPrint, buildLabels, buildContactReport, buildCardList } = require('../core/qsl');
 const { sectionMapSvg } = require('../core/section-map-svg');
 const { findDupes } = require('../core/scoring');
 const { LogStore, ValidationError } = require('../core/log-store');
@@ -346,7 +347,7 @@ function staticData() {
   const bonuses = rules.scoring === 'objectives'
     ? rules.objectives.map((o) => ({ id: o.id, label: o.label, points: o.om, om: o.om, derived: Boolean(o.derived), classes: rules.classLetters }))
     : rules.bonuses;
-  return { eventId: eventIdFor(ev), contest: rules.contest, contestName: rules.name, scoring: rules.scoring, classHelp: rules.classHelp, categories: rules.categories || null, bannedModes: rules.bannedModes, pointsByModeGroup: rules.pointsByModeGroup, gotaBonusPerQso: rules.gotaBonusPerQso, general: isGeneral(ev), stateGroups: STATE_GROUPS, bands: bandsFor(isGeneral(ev)), modes: MODES, divisions: DIVISIONS, shapeSections: SHAPE_SECTIONS, power: rules.power, bonuses, bandPlan: BAND_PLAN, common: COMMON, licenseNames: LICENSE_NAMES, defaultMacros: defaultMacros() };
+  return { eventId: eventIdFor(ev), contest: rules.contest, contestName: rules.name, scoring: rules.scoring, classHelp: rules.classHelp, categories: rules.categories || null, bannedModes: rules.bannedModes, pointsByModeGroup: rules.pointsByModeGroup, gotaBonusPerQso: rules.gotaBonusPerQso, general: isGeneral(ev), stateGroups: STATE_GROUPS, bands: bandsFor(isGeneral(ev)), modes: MODES, divisions: DIVISIONS, shapeSections: SHAPE_SECTIONS, power: rules.power, bonuses, bandPlan: BAND_PLAN, common: COMMON, licenseNames: LICENSE_NAMES, defaultMacros: defaultMacros(), labelSheets: LABEL_SHEETS.map((s) => ({ id: s.id, name: s.name })), labelClosings: CLOSINGS };
 }
 
 // Wrap a handler so validation errors reach the UI as data, not exceptions.
@@ -372,6 +373,33 @@ function writeAtomic(file, text) {
   fs.writeFileSync(tmp, text, 'utf8');
   fs.renameSync(tmp, file);
 }
+
+// A PDF keeps the page size and position exact, which label sheets need. The page
+// goes through a temporary file because a long log is too big for a data: address.
+async function htmlToPdf(html, options = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'n4jhc-print-'));
+  const page = new BrowserWindow({ show: false, webPreferences: { javascript: false, contextIsolation: true, nodeIntegration: false, sandbox: true } });
+  try {
+    const file = path.join(dir, 'page.html');
+    fs.writeFileSync(file, html, 'utf8');
+    await page.loadFile(file);
+    return await page.webContents.printToPDF({ preferCSSPageSize: true, printBackground: true, ...options });
+  } finally {
+    if (!page.isDestroyed()) page.destroy();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const PAGE_NUMBERS = {
+  displayHeaderFooter: true,
+  headerTemplate: '<span></span>',
+  footerTemplate: '<div style="font: 8px Arial, sans-serif; width: 100%; text-align: center">Page <span class="pageNumber"></span> of <span class="totalPages"></span></div>',
+};
+const PRINTS = {
+  labels: { build: buildLabels, name: 'qsl-labels' },
+  report: { build: buildContactReport, name: 'contacts', pdf: PAGE_NUMBERS },
+  cards: { build: buildCardList, name: 'qsl-list', pdf: PAGE_NUMBERS },
+};
 
 function runBackup() {
   try {
@@ -1153,6 +1181,25 @@ function registerIpc() {
     writeAtomic(file, recap.markdown);
     shell.showItemInFolder(file);
     return { dir, warnings: recap.warnings };
+  });
+  handle('print:count', (options) => countPrint(store.allQsos(), event(), options || {}));
+  handle('print:save', async (kind, options) => {
+    const print = Object.hasOwn(PRINTS, kind) ? PRINTS[kind] : null;
+    if (!print) throw new Error('Unknown page to print');
+    const ev = event();
+    const html = print.build({ qsos: store.allQsos(), event: ev, options: options || {} });
+    const r = await dialog.showSaveDialog(win, { defaultPath: `${(ev.call || 'log').replace(/\//g, '-')}-${fileSlug(ev)}-${print.name}.pdf`, filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+    if (r.canceled || !r.filePath) return null;
+    const pdf = await htmlToPdf(html, print.pdf);
+    try {
+      writeAtomic(r.filePath, pdf);
+    } catch (err) {
+      fs.rmSync(`${r.filePath}.tmp`, { force: true });
+      if (['EPERM', 'EBUSY', 'EACCES'].includes(err.code)) throw new Error(`Could not save ${path.basename(r.filePath)}. If it is open, close it and try again.`);
+      throw err;
+    }
+    shell.openPath(r.filePath); // opens in the PDF viewer, ready to print
+    return r.filePath;
   });
   // Find any QSO in the whole log, not just the recent ones, to edit or delete it.
   handle('qso:search', (text) => {
