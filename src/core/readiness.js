@@ -105,7 +105,7 @@ function checkRadio(s, full) {
 }
 
 function checkDashboard(s, full, someoneUploads) {
-  if (s.event && !isPublic(s.event)) return ok('Not used');
+  if (s.event && !isPublic({ ...s.event, special: s.event.id })) return ok('Not used');
   const up = s.upload;
   if (!up) return unknown();
   if (!up.configured) return warn('Not set up', 'The public dashboard address and secret aren\'t set.', 'dashboard');

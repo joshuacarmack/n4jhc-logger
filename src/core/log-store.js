@@ -9,6 +9,7 @@ const { parseClass } = require('./rules');
 const { findDupes } = require('./scoring');
 const { normalizeState } = require('./states');
 const { buildHistory } = require('./history');
+const { parseParks, homePrefix } = require('./parks');
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
@@ -59,7 +60,8 @@ CREATE TABLE IF NOT EXISTS parked (
 `;
 
 // Details of a general or special event contact. All optional; contests leave them empty.
-const GENERAL_FIELDS = ['rst_sent', 'rst_rcvd', 'name', 'qth', 'state', 'grid', 'notes'];
+// their_parks: the parks the other station is in, "US-0008,US-1234" (Parks on the Air).
+const GENERAL_FIELDS = ['rst_sent', 'rst_rcvd', 'name', 'qth', 'state', 'grid', 'notes', 'their_parks'];
 
 const PARK_SLOTS = 9;
 const PARK_TTL_MS = 30 * 60 * 1000;
@@ -85,7 +87,7 @@ class LogStore {
     this._addGeneralFields();
     this.db.exec('CREATE INDEX IF NOT EXISTS idx_qsos_event ON qsos(event)');
     this.now = now;
-    this.eventCtx = null; // { id, general, classLetters, classHelp, extraSections }; null = every QSO, A-F classes
+    this.eventCtx = null; // { id, general, parks, classLetters, classHelp, extraSections }; null = every QSO, A-F classes
     this.stationId = this.getMeta('station_id');
     if (!this.stationId) {
       this.stationId = crypto.randomUUID();
@@ -198,7 +200,7 @@ class LogStore {
     const call = normalizeCall(input.call);
     if (!looksLikeCall(call)) throw new ValidationError('call', 'Callsign looks wrong');
     const ctx = this._ctx() || {};
-    const exchange = ctx.general ? this._generalDetails(input) : this._contestExchange(input, ctx);
+    const exchange = ctx.general ? this._generalDetails(input, ctx) : this._contestExchange(input, ctx);
     const band = getBand(input.band);
     if (!band || (band.general && !ctx.general)) throw new ValidationError('band', ctx.general ? 'Pick a band' : 'Pick a Field Day band');
     const mode = getMode(input.mode);
@@ -233,15 +235,17 @@ class LogStore {
   }
 
   // General logging: everything but the call is optional.
-  _generalDetails(input) {
+  _generalDetails(input, ctx) {
     const text = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
     const rst = (field) => {
       const v = text(input[field], 10).toUpperCase();
       if (v && !/^[-+]?\d{1,3}[A-Z]{0,2}$/.test(v)) throw new ValidationError(field, 'Signal report should look like 59, 599 or -12');
       return v;
     };
+    let theirParks;
+    try { theirParks = parseParks(input.their_parks, homePrefix(ctx.parks)); } catch (err) { throw new ValidationError('their_parks', err.message); }
     return {
-      class: '', section: '',
+      class: '', section: '', their_parks: theirParks.join(','),
       rst_sent: rst('rst_sent'), rst_rcvd: rst('rst_rcvd'),
       name: text(input.name, 40), qth: text(input.qth, 60), state: normalizeState(text(input.state, 40)),
       grid: text(input.grid, 8).toUpperCase(), notes: text(input.notes, 300),
@@ -373,7 +377,7 @@ class LogStore {
   }
 
   // Only the current event's QSOs count anywhere (scoring, dupes, exports, upload).
-  // ctx: { id, general, classLetters, classHelp, extraSections }, or a function returning it.
+  // ctx: { id, general, parks (ours, in a Parks on the Air log), classLetters, classHelp, extraSections }, or a function returning it.
   setEventContext(ctx) {
     this.eventCtx = ctx;
   }
@@ -436,13 +440,18 @@ class LogStore {
     // General logging: who they were last time, instead of a dupe warning.
     const last = general
       ? this._row(this.db.prepare(`SELECT * FROM qsos WHERE deleted = 0 AND call = ?${ev.sql} ORDER BY ts_epoch DESC LIMIT 1`).get(call, ...ev.params)) : null;
+    // Parks on the Air: contacts with them this UTC day, which count once per band, mode and park.
+    const ctx = this._ctx() || {};
+    const today = ctx.parks
+      ? this.db.prepare(`SELECT band, mode, their_parks FROM qsos WHERE deleted = 0 AND call = ? AND ts >= ?${ev.sql} ORDER BY ts_epoch`)
+        .all(call, new Date(this.now()).toISOString().slice(0, 10), ...ev.params).map((r) => ({ ...r })) : [];
     let partials = [];
     if (call.length >= 2) {
       const like = '%' + call.replace(/[\\%_]/g, (c) => '\\' + c) + '%';
       partials = this.db.prepare(`SELECT DISTINCT call FROM qsos WHERE deleted = 0 AND call LIKE ? ESCAPE '\\'
                                   ORDER BY call LIMIT 12`).all(like).map((r) => r.call);
     }
-    return { call, dupe, worked, partials, last };
+    return { call, dupe, worked, partials, last, today };
   }
 
   // ---- call parking -----------------------------------------------------

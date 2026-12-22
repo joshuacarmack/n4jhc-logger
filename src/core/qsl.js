@@ -6,6 +6,7 @@
 
 const { BAND_IDS } = require('./bands');
 const { rulesFor, eventIdFor, GENERAL_ID } = require('./rules');
+const { isPota } = require('./parks');
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const plural = (n, one) => `${n.toLocaleString('en-US')} ${one}${n === 1 ? '' : 's'}`;
@@ -167,7 +168,7 @@ function buildContactReport({ qsos, event, options = {} }) {
     ['Band', (q) => td(q.band, 'k')], ['Mode', (q) => td(q.mode, 'k')],
     ...(contest
       ? [['Class', (q) => td(q.class, 'k')], ['Section', (q) => td(q.section, 'k')]]
-      : [['Sent', (q) => td(q.rst_sent, 'k')], ['Rcvd', (q) => td(q.rst_rcvd, 'k')], ['Name', (q) => td(q.name)], ['City', (q) => td(q.qth)], ['State', (q) => td(q.state)]]),
+      : [['Sent', (q) => td(q.rst_sent, 'k')], ['Rcvd', (q) => td(q.rst_rcvd, 'k')], ['Name', (q) => td(q.name)], ['City', (q) => td(q.qth)], ['State', (q) => td(q.state)], ...(isPota(event) ? [['Their park', (q) => td(q.their_parks.replace(/,/g, ' '), 'k')]] : [])]),
     ['Operator', (q) => td(q.operator, 'k')],
     ...(contest ? [['Station', (q) => td(q.station_name)]] : [['Notes', (q) => td(q.notes)]]),
   ];

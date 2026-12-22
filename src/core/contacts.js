@@ -6,7 +6,7 @@
 const { BAND_IDS } = require('./bands');
 const { findDupes } = require('./scoring');
 
-const SEARCHED = ['call', 'section', 'band', 'mode', 'operator', 'class', 'station_name', 'name', 'qth', 'state', 'grid', 'notes'];
+const SEARCHED = ['call', 'section', 'band', 'mode', 'operator', 'class', 'station_name', 'name', 'qth', 'state', 'grid', 'notes', 'their_parks'];
 
 // Every word typed has to appear somewhere in the contact.
 function matchesText(q, text) {
@@ -29,7 +29,7 @@ function listContacts(qsos, { text = '', band = '', group = '', station = '', op
     matched: hits.length,
     rows: hits.reverse().slice(0, limit).map((q) => ({
       id: q.id, ts_epoch: q.ts_epoch, call: q.call, class: q.class, section: q.section, band: q.band, mode: q.mode,
-      rst_sent: q.rst_sent, rst_rcvd: q.rst_rcvd, name: q.name, qth: q.qth, state: q.state, notes: q.notes,
+      rst_sent: q.rst_sent, rst_rcvd: q.rst_rcvd, name: q.name, qth: q.qth, state: q.state, notes: q.notes, their_parks: q.their_parks,
       freq_khz: q.freq_khz, operator: q.operator, station_name: q.station_name, role: q.role, dupe: dupes.has(q.id),
     })),
     choices: {

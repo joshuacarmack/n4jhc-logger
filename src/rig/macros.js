@@ -5,7 +5,8 @@
 // the computer's text to speech (Setup › Radio › Phone messages), with calls
 // spelled phonetically. Placeholders:
 //   {MYCALL} our call (the GOTA call on the GOTA station), {MYCLASS}, {MYSECT},
-//   {CALL} the call in the entry line, {OP} the operator.
+//   {MYPARK} our park (Parks on the Air), {CALL} the call in the entry line,
+//   {OP} the operator.
 const DEFAULT_MACROS = [
   { key: 'F1', label: 'CQ', cw: 'CQ FD {MYCALL} {MYCALL} FD', voice: 'T1 CQ', say: 'CQ Field Day, CQ Field Day, {MYCALL}, {MYCALL}, Field Day.' },
   { key: 'F2', label: 'Exch', cw: '{MYCLASS} {MYSECT}', voice: 'T2 Exchange', say: '{MYCLASS}, {MYSECT}.' },
@@ -30,11 +31,18 @@ const GENERAL_MACROS = [
   { key: 'F8', label: 'AGN', cw: 'AGN', voice: 'T8 Again', say: 'Please say again.' },
 ];
 
+// Parks on the Air: the general messages with a POTA CQ, and our park number on F8.
+const POTA_MACROS = [
+  { key: 'F1', label: 'CQ POTA', cw: 'CQ POTA DE {MYCALL} {MYCALL} K', voice: 'T1 CQ', say: 'CQ Parks on the Air, CQ Parks on the Air, this is {MYCALL}, {MYCALL}, calling CQ and standing by.' },
+  ...GENERAL_MACROS.slice(1, 7),
+  { key: 'F8', label: 'My park', cw: '{MYPARK}', voice: 'T8 My park', say: 'We are in park {MYPARK}.' },
+];
+
 function fillMacro(text, ctx) {
-  return String(text || '').replace(/\{(MYCALL|MYCLASS|MYSECT|CALL|OP)\}/gi, (_, k) => {
-    const v = { MYCALL: ctx.myCall, MYCLASS: ctx.myClass, MYSECT: ctx.mySection, CALL: ctx.call, OP: ctx.operator }[k.toUpperCase()];
+  return String(text || '').replace(/\{(MYCALL|MYCLASS|MYSECT|MYPARK|CALL|OP)\}/gi, (_, k) => {
+    const v = { MYCALL: ctx.myCall, MYCLASS: ctx.myClass, MYSECT: ctx.mySection, MYPARK: ctx.myPark, CALL: ctx.call, OP: ctx.operator }[k.toUpperCase()];
     return String(v || '').toUpperCase();
   }).replace(/\s+/g, ' ').trim();
 }
 
-module.exports = { DEFAULT_MACROS, GENERAL_MACROS, fillMacro };
+module.exports = { DEFAULT_MACROS, GENERAL_MACROS, POTA_MACROS, fillMacro };

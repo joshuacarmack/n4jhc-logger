@@ -43,6 +43,7 @@
       <label class="f-name general-only">Name<input id="fName" autocomplete="off" spellcheck="false" maxlength="40"></label>
       <label class="f-qth general-only">QTH (city)<input id="fQth" autocomplete="off" spellcheck="false" maxlength="60"></label>
       <label class="f-state general-only" title="State or province, or the country for DX">State / country<input id="fState" autocomplete="off" spellcheck="false" maxlength="40"></label>
+      <label class="f-park pota-only" title="Park to park: the park they are in. The number alone is enough for a park in our country. Several parks: put a space between them.">Their park<input id="fPark" autocomplete="off" spellcheck="false" maxlength="120"></label>
       <label class="f-notes general-only">Notes<input id="fNotes" autocomplete="off" maxlength="300"></label>
       <label class="f-band">Band<select id="fBand"></select></label>
       <label class="f-mode">Mode<select id="fMode"></select></label>
@@ -172,6 +173,11 @@
         <div id="scoreDetail" class="score-detail"></div>
         <p class="check-line contest-only" data-check-line></p>
         <p class="contest-only"><button id="btnSummary" class="primary">Submission summary…</button> <span class="muted">One printable page with the score, QSOs by band and mode, and every bonus or objective with its proof note, for the entry form.</span></p>
+        <div class="pota-only">
+          <p id="potaGoal" class="pota-goal"></p>
+          <div id="potaDays" class="score-detail"></div>
+          <p><button id="btnPota" class="primary">POTA upload file…</button> <span class="muted">Ready for <b>My Log Uploads</b> at pota.app. If you are in several parks at once it makes one file for each, as POTA asks. Names and notes are left out.</span></p>
+        </div>
         <p><button id="btnRecap">Club recap for the website…</button> <span class="muted">After the event: a folder with a Markdown post<span class="contest-only"> and a sections map</span>, ready for w4trc.org. It has totals, busiest hour, bands<span class="contest-only">, bonuses</span> and each operator's contacts, by callsign only.</span></p>
         <h3 id="bonusHead" class="contest-only">Bonus checklist</h3>
         <div id="scoreLock" class="lock-inline contest-only hidden"><span>🔒 Bonus claims are locked. Only someone with the settings password can tick bonuses or change proof notes.</span>
@@ -327,6 +333,7 @@
             <p id="eventCounts" class="muted"></p>
             <div class="form-grid">
               <label class="general-only span2">Event name<input id="sEventName" class="as-typed" maxlength="60"></label>
+              <label class="pota-only span2">Our park number (several: put a space between them)<input id="sParks" spellcheck="false" placeholder="US-2169"></label>
               <label><span id="sCallLabel">Club call</span><input id="sCall"></label>
               <label id="sGotaWrap">GOTA call<input id="sGota"></label>
               <label class="contest-only"><span id="sClassLabel">Class</span><input id="sClass" placeholder="4A"></label>
@@ -341,6 +348,15 @@
               <label>Callsign on the air<input id="newEventCall" spellcheck="false" placeholder="W4T"></label>
             </div>
             <p><button id="btnNewEvent">Start this event</button></p>
+            <h3>New Parks on the Air log</h3>
+            <p class="muted">Starts an empty log for activating a park and switches every station to it. It counts toward the 10 contacts a day, takes the other station's park for park-to-park, and makes the file to upload at pota.app. Start a new one for each park you go to; coming back to the same park another day can use the same log. It is not sent to the public dashboard. <b>Update every station first.</b></p>
+            <div class="form-grid">
+              <label>Park number<input id="newPotaParks" spellcheck="false" placeholder="US-2169"></label>
+              <label>Callsign on the air<input id="newPotaCall" spellcheck="false"></label>
+              <label>State the park is in<input id="newPotaState" spellcheck="false" placeholder="TN"></label>
+            </div>
+            <p class="muted small">In more than one park at the same spot? Type them all with a space between them.</p>
+            <p><button id="btnNewPota">Start this park</button></p>
           </section>
           <section class="spage hidden" data-page="station" data-locked>
             <h2 class="spage-title">Station name and role <span class="scope">this station</span></h2>
@@ -356,7 +372,7 @@
           </section>
           <section class="spage hidden" data-page="messages" data-locked>
             <h2 class="spage-title">Messages F1–F8 <span class="scope">shared</span></h2>
-            <p class="muted">In CW the logger keys the text through the radio's keyer. In phone it plays the radio's voice memory with the same number (record T1–T8 on the radio: MENU › VOICE, in SSB mode), or with synthesized voice on (Setup › Phone messages) it speaks the Spoken text, calls spelled phonetically. Fill-ins: <span class="mono">{MYCALL} {MYCLASS} {MYSECT} {CALL} {OP}</span>.</p>
+            <p class="muted">In CW the logger keys the text through the radio's keyer. In phone it plays the radio's voice memory with the same number (record T1–T8 on the radio: MENU › VOICE, in SSB mode), or with synthesized voice on (Setup › Phone messages) it speaks the Spoken text, calls spelled phonetically. Fill-ins: <span class="mono">{MYCALL} {MYCLASS} {MYSECT} {MYPARK} {CALL} {OP}</span>.</p>
             <table class="macro-edit"><thead><tr><th>Key</th><th>Label</th><th>CW text</th><th>Voice memory</th><th>Spoken (synthesized voice)</th></tr></thead><tbody id="macroEdit"></tbody></table>
             <p><button id="btnSaveMacros">Save messages</button> <button id="btnResetMacros">Reset to defaults</button></p>
           </section>
@@ -371,7 +387,7 @@
           </section>
           <section class="spage hidden" data-page="dashboard" data-locked>
             <h2 class="spage-title">Public dashboard <span class="scope">shared</span></h2>
-            <p id="dashSkipped" class="warnbox hidden">The general log is not sent to the public dashboard. It keeps showing the last event.</p>
+            <p id="dashSkipped" class="warnbox hidden">This log is not sent to the public dashboard. The dashboard keeps showing the last event.</p>
             <div class="form-grid">
               <label class="span2">Worker URL<input id="dUrl" placeholder="https://w4trc-fieldday.example.workers.dev"></label>
               <label>Ingest secret<input id="dSecret" type="password" autocomplete="off"></label>

@@ -8,9 +8,17 @@ To release: add your changes under **Unreleased** as you go. When releasing,
 rename that heading to the new version and date (`## 0.1.4 - 2026-12-21`),
 bump `version` in package.json to match, and run the release workflow.
 
-## Unreleased
+## 0.1.13 - 2026-12-22
 
 - Kenwood radios work too: TS-480, TS-590S, TS-590SG, TS-890S, TS-990S and TS-2000. In Setup › Radio pick **Kenwood** and the port, and the logger finds the model and speed by itself. Band, mode and frequency follow the radio, F1 to F8 send CW, and in phone they play the radio's voice memories or speak the message. Not yet tried on a real Kenwood, so test yours before an event.
+- Parks on the Air: a log for activating a park. Start one in Setup › Event › New Parks on the Air log with the park number, callsign and state.
+  - The top bar counts toward the 10 contacts you need in a UTC day, and the Totals tab shows every day at the park.
+  - **Their park** in the entry line is for park-to-park contacts. The number alone is enough for a US park (2169 becomes US-2169), and you can type several.
+  - It tells you when you already worked someone today on the same band and mode, because POTA counts that once.
+  - **POTA upload file** on the Totals tab makes the file for pota.app, or one file per park if you are in several at once.
+  - F1 calls CQ POTA and F8 sends your park number. These messages are separate from the Field Day and special event ones.
+  - It is not sent to the public dashboard. Update every station before using it.
+- Fixed: for a special event, the Ready check said the public dashboard was not used, even when it was set up.
 - Battery warning: when a station's computer loses outside power, a bar across the top tells the operator right away, with the charge and about how long is left. It gets more urgent at 30% and turns red at 15%. **OK** hides it until the next step, a small battery badge stays at the top, and both go away when the power is back. It makes no sound, so nothing can go out over the radio.
 
 ## 0.1.12 - 2026-12-21
