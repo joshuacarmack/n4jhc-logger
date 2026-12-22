@@ -134,8 +134,8 @@ const CONTESTS = { 'ARRL-FD': FIELD_DAY, WFD: WINTER_FIELD_DAY };
 
 // The events Setup offers, newest first within each contest.
 const EVENT_CHOICES = [
-  { contest: 'WFD', year: 2027, label: 'Winter Field Day 2027 (23–24 Jan)' },
-  { contest: 'ARRL-FD', year: 2027, label: 'ARRL Field Day 2027' },
+  { contest: 'WFD', year: 2027, label: 'Winter Field Day 2027 (23–24 Jan)', starts: '2027-01-23' },
+  { contest: 'ARRL-FD', year: 2027, label: 'ARRL Field Day 2027', starts: '2027-06-26' },
   { contest: 'ARRL-FD', year: 2026, label: 'ARRL Field Day 2026' },
 ];
 

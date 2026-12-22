@@ -83,6 +83,16 @@ function summarize(self, peerStatuses) {
   return { at: Date.now(), viewer: self.id, union, totalChanges: Object.values(union).reduce((a, b) => a + b, 0), stations };
 }
 
+// Ask every station in reach for its status, and combine them with this one's.
+async function gatherStations(sync, self) {
+  const results = new Map();
+  await Promise.all(sync.onlinePeerKeys().map(async (k) => {
+    const peer = sync.peers.get(k);
+    try { results.set(peer.id, await sync.fetchStatus(k)); } catch (err) { results.set(peer.id, { error: err.name === 'TimeoutError' ? 'No answer' : err.message }); }
+  }));
+  return summarize(self, results);
+}
+
 function startAdminServer({ port = 47813, host = '0.0.0.0', sync, localStatus, contacts, history, checkPassword, staticDir }) {
   const sessions = new Map(); // token -> expires
   const failures = new Map(); // ip -> [times]
@@ -104,13 +114,7 @@ function startAdminServer({ port = 47813, host = '0.0.0.0', sync, localStatus, c
 
   async function gather() {
     if (cache && Date.now() - cache.at < 1500) return cache.value;
-    const self = localStatus();
-    const results = new Map();
-    await Promise.all(sync.onlinePeerKeys().map(async (k) => {
-      const peer = sync.peers.get(k);
-      try { results.set(peer.id, await sync.fetchStatus(k)); } catch (err) { results.set(peer.id, { error: err.name === 'TimeoutError' ? 'No answer' : err.message }); }
-    }));
-    const value = summarize({ ...self, admin: { port: server.address().port, logins: loginLog.slice().reverse(), sessions: sessions.size } }, results);
+    const value = await gatherStations(sync, { ...localStatus(), admin: { port: server.address().port, logins: loginLog.slice().reverse(), sessions: sessions.size } });
     cache = { at: Date.now(), value };
     return value;
   }
@@ -197,4 +201,4 @@ function startAdminServer({ port = 47813, host = '0.0.0.0', sync, localStatus, c
   });
 }
 
-module.exports = { startAdminServer, summarize };
+module.exports = { startAdminServer, gatherStations, summarize };

@@ -8,6 +8,10 @@ To release: add your changes under **Unreleased** as you go. When releasing,
 rename that heading to the new version and date (`## 0.1.4 - 2026-12-21`),
 bump `version` in package.json to match, and run the release workflow.
 
+## Unreleased
+
+- New Ready check tab: one screen to look at before the event. For every station it shows whether it is on, has the newest version, is synced, is on the same event, has a settings password, and whether its radio and the public dashboard are connected. Below that is a list of what to fix, with a button to the right Setup page. It also says when the stations are set to a different contest than the one coming up, when a station that was here before is missing, and when a logger nearby has a different event key. Update every station first: older versions can't report everything.
+
 ## 0.1.9 - 2026-12-21
 
 - The admin dashboard has a new Edits and deletes list: every contact that was changed or deleted at any station, when, by which operator and at which station, with the old and new values and who logged it first. Find by call, or show only deletes, one station or one operator. Changes made before this version are listed too, with the station but not the operator. Update every station so each one records who made its changes.
