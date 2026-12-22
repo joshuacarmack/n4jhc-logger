@@ -93,6 +93,7 @@
         <button data-tab="keyer">Keyer</button>
         <button data-tab="bandplan">Band plan</button>
         <button data-tab="score">Score</button>
+        <button data-tab="check">Log check</button>
         <button data-tab="ready">Ready check</button>
         <button data-tab="network">Network</button>
         <button data-tab="setup">Setup</button>
@@ -165,6 +166,7 @@
 
       <div class="tab hidden" id="tab-score">
         <div id="scoreDetail" class="score-detail"></div>
+        <p class="check-line contest-only" data-check-line></p>
         <p class="contest-only"><button id="btnSummary" class="primary">Submission summary…</button> <span class="muted">One printable page with the score, QSOs by band and mode, and every bonus or objective with its proof note, for the entry form.</span></p>
         <p><button id="btnRecap">Club recap for the website…</button> <span class="muted">After the event: a folder with a Markdown post<span class="contest-only"> and a sections map</span>, ready for w4trc.org. It has totals, busiest hour, bands<span class="contest-only">, bonuses</span> and each operator's contacts, by callsign only.</span></p>
         <h3 id="bonusHead" class="contest-only">Bonus checklist</h3>
@@ -172,6 +174,13 @@
           <span><input id="scoreUnlockPw" type="password" autocomplete="off" placeholder="Settings password"> <button id="btnScoreUnlock">Unlock</button> <span id="scoreUnlockMsg" class="status bad"></span></span></div>
         <p class="muted contest-only" id="bonusHelp">Tick a bonus when it is done and write where the proof is (photo, radiogram, sign-in sheet). Shared by every station. Greyed bonuses don't apply to your class.</p>
         <table id="bonusList" class="bonus-list"></table>
+      </div>
+
+      <div class="tab hidden" id="tab-check">
+        <div id="checkHead" class="ready-head"></div>
+        <p class="muted">Run this after the event, once every station has synced and before you export or submit. Compare each one with the paper notes or ask the operator, then fix it with <b>Edit</b>, or press <b>Looks right</b> if the log is correct. Nothing is changed for you, and Looks right counts for every station.</p>
+        <div id="checkList"></div>
+        <div id="checkOk"></div>
       </div>
 
       <div class="tab hidden" id="tab-ready">
@@ -377,6 +386,7 @@
             <p class="muted">Every 10 minutes this station writes an ADIF copy of the whole log to the backup folder.</p>
             <p>Folder: <span id="backupDir" class="mono"></span> <button id="btnBackupDir">Change…</button> <button id="btnBackupNow">Back up now</button></p>
             <p id="lastBackup" class="muted"></p>
+            <p class="check-line contest-only" data-check-line></p>
             <p><button id="btnAdif">Export ADIF…</button> <button id="btnCabrillo" class="contest-only">Export Cabrillo…</button></p>
           </section>
           <section class="spage hidden" data-page="password" data-locked>

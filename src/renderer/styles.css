@@ -426,3 +426,13 @@ table.ready td.rc { font-size: 13px; font-weight: 600; }
 .ready-todo { list-style: none; margin: 0; padding: 0; }
 .ready-todo li { display: flex; gap: 10px; align-items: center; padding: 6px 4px; border-bottom: 1px solid var(--line-soft); }
 .ready-todo li button { margin-left: auto; white-space: nowrap; padding: 3px 10px; }
+
+/* Log check */
+.check-item { border: var(--border-w) solid var(--line-soft); border-radius: var(--radius); padding: 8px 10px; margin: 0 0 10px; }
+.check-what { display: flex; gap: 12px; align-items: center; margin-bottom: 6px; }
+.check-what button { margin-left: auto; white-space: nowrap; }
+table.check-qsos tr:hover td { cursor: default; }
+table.check-qsos td.acts { text-align: right; white-space: nowrap; }
+table.check-qsos .acts button { padding: 1px 8px; font: 600 13px system-ui, sans-serif; }
+.check-line .warn { color: var(--warn); }
+.check-line .good { color: var(--good); }
