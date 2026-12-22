@@ -263,6 +263,13 @@ table.matrix tr.mine td { font-weight: 700; background: var(--tab-active); }
 .sendbar .sep { color: var(--line); margin: 0 8px; }
 .sendbar .stop { flex: none; }
 
+/* Battery warning: amber when power is lost, solid red when it is about to run out */
+.powerbar { display: flex; align-items: center; gap: 10px; padding: 8px 16px; font-size: 16px; background: var(--park-bg); border-bottom: var(--border-w) solid var(--warn); }
+.powerbar .msg { flex: 1; }
+.powerbar.low { border-top: 3px solid var(--bad); border-bottom: 3px solid var(--bad); }
+.powerbar.low b { color: var(--bad); }
+.powerbar.critical { background: #c00018; border-color: #c00018; color: #fff; }
+
 /* Update notice: one slim line, never in the way of logging */
 .updatebar { display: flex; align-items: center; gap: 10px; padding: 6px 16px; background: var(--tab-active); border-bottom: var(--border-w) solid var(--accent); font-size: 14px; }
 .updatebar { flex-wrap: wrap; }

@@ -1088,6 +1088,44 @@ function renderUpdate() {
   $('uState').textContent = `This station runs ${u.current}. ` + (dl || (a ? `${a.version} is available.` : u.lastChecked ? `Up to date as of ${new Date(u.lastChecked).toLocaleTimeString()}.` : u.checks ? 'Not checked yet (needs internet).' : 'Checks are off.'));
 }
 
+// ---- battery warning ----------------------------------------------------------
+// No sound: with the radio as the computer's sound device it could go on the air.
+let batteryApi = null;
+
+function renderPower(p) {
+  const bar = $('powerBar');
+  const badge = $('powerBadge');
+  badge.classList.toggle('hidden', !p);
+  if (p) {
+    badge.textContent = p.pct == null ? 'On battery' : `Battery ${p.pct}%`;
+    badge.className = `netbadge ${p.stage === 'battery' ? 'warn' : 'bad'}`;
+  }
+  const show = Boolean(p && p.show);
+  if (show) {
+    bar.className = `powerbar ${p.stage}`;
+    if ($('powerTitle').textContent !== p.title) $('powerTitle').textContent = p.title;
+    if ($('powerText').textContent !== p.text) $('powerText').textContent = p.text;
+  }
+  bar.classList.toggle('hidden', !show);
+}
+
+async function checkPower() {
+  const b = batteryApi;
+  renderPower(await call(api.getPower(b ? { pct: Math.round(b.level * 100), minutes: b.dischargingTime / 60 } : {})));
+}
+
+async function watchPower() {
+  const check = () => checkPower().catch(() => {});
+  api.onPower(check);
+  $('powerOk').addEventListener('mousedown', (e) => e.preventDefault()); // the cursor stays in the entry line
+  $('powerOk').addEventListener('click', async () => renderPower(await call(api.dismissPower())));
+  check();
+  setInterval(check, 15000); // in case the computer doesn't report a change
+  try { batteryApi = await navigator.getBattery(); } catch { return; /* no charge shown, the warning still works */ }
+  for (const ev of ['levelchange', 'chargingchange', 'dischargingtimechange']) batteryApi.addEventListener(ev, check);
+  check();
+}
+
 // ---- print page (Setup) ------------------------------------------------------------
 const PRINT_KEEP = ['pSheet', 'pClosing', 'pNudgeX', 'pNudgeY']; // depend on the labels and printer, so remembered
 
@@ -1726,6 +1764,7 @@ async function init() {
   wire();
   await refresh();
   setInterval(() => refresh().catch(() => {}), 5000); // peers, upload state, rates, parked ages, lock expiry
+  watchPower();
   tickClock();
   setInterval(tickClock, 1000);
   F.call.focus();

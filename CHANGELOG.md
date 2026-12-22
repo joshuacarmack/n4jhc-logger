@@ -8,6 +8,10 @@ To release: add your changes under **Unreleased** as you go. When releasing,
 rename that heading to the new version and date (`## 0.1.4 - 2026-12-21`),
 bump `version` in package.json to match, and run the release workflow.
 
+## Unreleased
+
+- Battery warning: when a station's computer loses outside power, a bar across the top tells the operator right away, with the charge and about how long is left. It gets more urgent at 30% and turns red at 15%. **OK** hides it until the next step, a small battery badge stays at the top, and both go away when the power is back. It makes no sound, so nothing can go out over the radio.
+
 ## 0.1.12 - 2026-12-21
 
 - New Visitor screen for a TV or spare laptop: a full-screen board with the map filling in, contacts, score, the last hour, the latest contacts and who is on the air, in plain words for guests. It works with no internet. Open it with the **Visitor screen** button on the Sections or Map tab (States tab for special events). If a second screen is connected it goes there; Esc closes it.
