@@ -35,6 +35,8 @@ contextBridge.exposeInMainWorld('logger', {
   openAdmin: call('admin:open'),
   getReady: call('ready:get'),
   recheckReady: call('ready:recheck'),
+  getLogCheck: call('check:get'),
+  acceptLogCheck: call('check:accept'),
   removeReady: call('ready:remove'),
   onChanged: (fn) => ipcRenderer.on('state:changed', () => fn()),
   onRig: (fn) => ipcRenderer.on('rig:state', (_e, st) => fn(st)),

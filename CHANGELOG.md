@@ -8,11 +8,13 @@ To release: add your changes under **Unreleased** as you go. When releasing,
 rename that heading to the new version and date (`## 0.1.4 - 2026-12-21`),
 bump `version` in package.json to match, and run the release workflow.
 
-## Unreleased
+## 0.1.12 - 2026-12-21
 
 - New Visitor screen for a TV or spare laptop: a full-screen board with the map filling in, contacts, score, the last hour, the latest contacts and who is on the air, in plain words for guests. It works with no internet. Open it with the **Visitor screen** button on the Sections or Map tab (States tab for special events). If a second screen is connected it goes there; Esc closes it.
 - A spare laptop that only shows the visitor screen, with no operator signed in, doesn't set off the same band and mode warning. Update every station for this.
 - Fixed: Ontario stayed grey on the club recap's sections map even when it was worked.
+- New Log check tab for contest logs, to run after the event and before you submit. It lists contacts that look like typing mistakes, each with an Edit button: callsigns that don't look complete, one station logged with two different sections or classes, two almost identical calls that sent the same exchange, a section that doesn't fit the callsign (a Canadian call in TN), a frequency outside the band, our own callsign, and contacts from before or after the event. If the log is correct, press **Looks right** and it stops asking on every station. The Score tab and the export page say how many are left. Nothing is changed or blocked for you.
+- Fixed: after editing a contact, its frequency stayed in the kHz box and went into the next contact logged.
 
 ## 0.1.11 - 2026-12-21
 

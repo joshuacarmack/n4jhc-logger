@@ -72,6 +72,10 @@ Before the event, turn every station on, connect the radios and open the **Ready
 - **Spare laptop:** install the logger, set the same event key so it syncs, leave the operator signed out and open the visitor screen. The other stations then don't warn about sharing its band.
 - Esc closes it, F11 switches full screen. It keeps the display awake and follows the station's Day or Night theme.
 
+### Log check
+
+After the event, once every station has synced, open the **Log check** tab before exporting. It lists likely typing mistakes in a contest log: odd callsigns, one station with two sections or classes, almost identical calls with the same exchange, a section that doesn't fit the callsign, a class over 20 transmitters, a frequency outside the band, our own callsign, and contacts outside the event's hours. Fix one with **Edit**, or press **Looks right** to keep it as logged; that is shared by every station and can be undone. It never changes the log or blocks an export. The rules are in `src/core/log-check.js`.
+
 ### Network admin dashboard
 
 Every station also serves a read-only admin page on **TCP 47813**: every computer (host, OS, IPs, CPU, memory, battery or AC, app version, uptime, radio, backup), a who-can-reach-whom mesh with round-trip times, per-link counters (pulls, failures, bytes, changes, clock difference), how many changes each station is missing, sync traffic for the last hour, refused requests from stations with the wrong event key, admin logins, a merged event log, every contact in the log with search and filters (band, mode, station, operator, dupes), and who edited or deleted contacts, with the old and new values. The station you open it on asks the others for their status over the signed sync link, so one address shows the whole network.

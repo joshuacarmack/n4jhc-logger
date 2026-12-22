@@ -517,6 +517,52 @@ function renderReady(r) {
   $('readyTodo').innerHTML = list('bad', 'Fix before the event') + list('warn', 'Worth a look');
 }
 
+// ---- log check -----------------------------------------------------------
+const CHECK_KINDS = [
+  ['call', 'Odd callsigns'], ['section', 'One station, different sections'], ['class', 'One station, different classes'],
+  ['similar', 'Almost the same callsign'], ['place', "Section doesn't fit the callsign"], ['transmitters', 'Very big classes'],
+  ['freq', "Frequency doesn't fit the band"], ['own', 'Our own callsign'], ['time', 'Outside the event'],
+];
+
+function shown(id) {
+  return !$(id).classList.contains('hidden');
+}
+
+// Reads the whole log, so it only runs while something that shows it is open.
+async function loadCheck(ask = api.getLogCheck) {
+  if (S.static.general || !['tab-check', 'tab-score', 'tab-setup'].some(shown)) return;
+  const r = await call(ask());
+  const key = JSON.stringify(r);
+  if (key === S.checkKey) return; // leave the page alone while someone reads it
+  S.checkKey = key;
+  S.check = r;
+  renderCheck(r);
+}
+
+function renderCheck(r) {
+  const n = r.open.length;
+  const things = `${n} thing${n === 1 ? '' : 's'} to look at`;
+  const state = n || !r.contacts ? 'warn' : 'ok';
+  const head = !r.contacts ? 'Nothing logged yet' : n ? things : 'No likely mistakes found';
+  $('checkHead').className = `ready-head ${state}`;
+  $('checkHead').innerHTML = `<b>${READY_ICON[state]} ${head}</b><span>${r.contacts} contact${r.contacts === 1 ? '' : 's'} checked${r.accepted.length ? ` · ${r.accepted.length} marked as right` : ''}</span>`;
+  for (const el of document.querySelectorAll('[data-check-line]')) {
+    el.classList.toggle('hidden', !r.contacts);
+    el.innerHTML = n ? `<b class="warn">⚠ Log check: ${things} before you submit.</b> <button data-check-open>Open Log check</button>` : '<b class="good">✓ Log check: no likely mistakes found.</b>';
+  }
+  const date = (q) => `${q.ts.slice(5, 10)} ${utc(q.ts)}`;
+  const contacts = (f) => `<table class="log check-qsos"><tbody>${f.qsos.map((q) => `
+    <tr><td class="when">${date(q)}</td><td>${esc(q.call)}</td><td>${esc(q.class)}</td><td>${esc(q.section)}</td><td>${esc(q.band)}</td><td>${esc(q.mode)}</td><td>${esc(q.operator)}</td><td>${esc(q.station_name)}</td>
+    <td class="acts"><button data-check-edit="${esc(q.id)}" data-field="${esc(f.field)}">Edit</button> <button data-check-del="${esc(q.id)}">Delete</button></td></tr>`).join('')}</tbody></table>${f.total > f.qsos.length ? `<p class="muted small">and ${f.total - f.qsos.length} more</p>` : ''}`;
+  $('checkList').innerHTML = CHECK_KINDS.map(([kind, title]) => {
+    const items = r.open.filter((f) => f.kind === kind);
+    return items.length ? `<h3>${esc(title)} <span class="muted small">${items.length}</span></h3>${items.map((f) => `
+      <div class="check-item"><div class="check-what"><span><b>${esc(f.title)}</b> ${esc(f.text)}</span><button data-check-ok="${esc(f.key)}">Looks right</button></div>${contacts(f)}</div>`).join('')}` : '';
+  }).join('');
+  $('checkOk').innerHTML = r.accepted.length ? `<h3>Marked as right <span class="muted small">${r.accepted.length}</span></h3><ul class="ready-todo">${r.accepted.map((f) =>
+    `<li><span><b>${esc(f.title)}</b> ${esc(f.text)}</span><button data-check-undo="${esc(f.key)}">Check again</button></li>`).join('')}</ul>` : '';
+}
+
 function renderNetwork() {
   const n = S.state.network;
   const online = n.peers.filter((p) => p.online).length;
@@ -1132,6 +1178,7 @@ async function refresh(flash) {
     if (S.rstMode !== F.mode.value) fillRst();
   }
   renderAll(flash);
+  await loadCheck();
 }
 
 // ---- entry --------------------------------------------------------------
@@ -1146,6 +1193,7 @@ function clearEntry() {
     $('btnCancelEdit').classList.add('hidden');
     F.band.value = S.state.station.band;
     F.mode.value = S.state.station.mode;
+    F.freq.value = S.freqBefore; // not the edited contact's, or the next one logs with it
   }
   clearExchange();
   F.call.focus();
@@ -1248,6 +1296,7 @@ async function submit() {
 }
 
 function startEdit(q) {
+  if (!S.editing) S.freqBefore = F.freq.value;
   S.editing = q;
   F.call.value = q.call; F.cls.value = q.class; F.section.value = q.section;
   for (const [k, el] of Object.entries(G)) el.value = q[k] || '';
@@ -1257,6 +1306,14 @@ function startEdit(q) {
   $('btnCancelEdit').classList.remove('hidden');
   setStatus(`Editing ${q.call} from ${utc(q.ts)}. Enter saves, Esc cancels.`, 'warn');
   F.call.focus();
+}
+
+async function deleteQso(q) {
+  if (!q || !window.confirm(`Delete ${q.call} on ${q.band} ${q.mode}?`)) return;
+  await call(api.deleteQso(q.id));
+  if (S.editing && S.editing.id === q.id) clearEntry();
+  await refresh();
+  setStatus(`Deleted ${q.call}`, 'warn');
 }
 
 // From the call to the first box that needs typing. The usual report is already in.
@@ -1338,13 +1395,7 @@ function wire() {
     const del = e.target.closest('[data-del]');
     if (del) {
       e.stopPropagation();
-      const q = S.logRows.find((r) => r.id === del.dataset.del);
-      if (q && window.confirm(`Delete ${q.call} on ${q.band} ${q.mode}?`)) {
-        await call(api.deleteQso(q.id));
-        if (S.editing && S.editing.id === q.id) clearEntry();
-        await refresh();
-        setStatus(`Deleted ${q.call}`, 'warn');
-      }
+      await deleteQso(S.logRows.find((r) => r.id === del.dataset.del));
       return;
     }
     const row = e.target.closest('tr[data-id]');
@@ -1358,6 +1409,7 @@ function wire() {
     document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('hidden', t.id !== `tab-${b.dataset.tab}`));
     if (b.dataset.tab === 'setup') { renderRigSetup(); showSetupPage(S.setupPage); }
     if (b.dataset.tab === 'ready') loadReady();
+    loadCheck().catch((err) => setStatus(err.message, 'bad'));
     if (b.dataset.tab === 'map') initMap().catch((err) => setStatus(`Map failed: ${err.message}`, 'bad'));
   });
   $('neededOnly').addEventListener('change', () => renderSections());
@@ -1508,6 +1560,20 @@ function wire() {
     const rm = e.target.closest('[data-ready-rm]');
     if (rm) loadReady(() => api.removeReady(rm.dataset.readyRm));
   });
+  document.addEventListener('click', (e) => { if (e.target.closest('[data-check-open]')) showTab('check'); });
+  $('tab-check').addEventListener('click', guarded(async (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    const { checkOk, checkUndo, checkEdit, checkDel, field } = b.dataset;
+    if (checkOk || checkUndo) { await loadCheck(() => api.acceptLogCheck(checkOk || checkUndo, Boolean(checkOk))); return; }
+    const q = S.check.open.flatMap((f) => f.qsos).find((x) => x.id === (checkEdit || checkDel));
+    if (checkDel) await deleteQso(q);
+    else {
+      startEdit(q);
+      const el = F[field === 'class' ? 'cls' : field];
+      el.focus(); el.select();
+    }
+  }));
   $('kButtons').addEventListener('click', (e) => { const b = e.target.closest('[data-macro]'); if (b) { runMacro(Number(b.dataset.macro)); F.call.focus(); } });
   $('kStop').addEventListener('click', () => { stopSending(); F.call.focus(); });
   $('kEsm').addEventListener('change', async () => { await call(api.setStation({ esm: $('kEsm').checked })); await refresh(); F.call.focus(); });
@@ -1622,7 +1688,7 @@ function buildStaticUi() {
     <td><input class="note" data-note="${b.id}" placeholder="Proof: where it is, who has it" maxlength="500"></td></tr>`).join('');
   const { general } = S.static;
   document.body.classList.toggle('general', general);
-  for (const [tab, show] of [['sections', !general], ['map', !general], ['states', general]]) document.querySelector(`#tabs [data-tab="${tab}"]`).classList.toggle('hidden', !show);
+  for (const [tab, show] of [['sections', !general], ['map', !general], ['check', !general], ['states', general]]) document.querySelector(`#tabs [data-tab="${tab}"]`).classList.toggle('hidden', !show);
   document.querySelector('#tabs [data-tab="score"]').textContent = general ? 'Totals' : 'Score';
   $('sCallLabel').textContent = general ? 'Callsign on the air' : 'Club call';
   $('sSectionLabel').textContent = general ? 'Our state (sent in messages)' : 'Section';
