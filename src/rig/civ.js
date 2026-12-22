@@ -143,6 +143,7 @@ function loggerMode(rigMode, currentMode, digitalModes = ['FT8', 'FT4', 'RTTY', 
   switch (rigMode) {
     case 'CW': case 'CW-R': return 'CW';
     case 'RTTY': case 'RTTY-R': return 'RTTY';
+    case 'PSK': case 'PSK-R': return 'PSK31';
     case 'FM': return 'FM';
     case 'AM': return 'AM';
     case 'USB': case 'LSB': return digitalModes.includes(currentMode) ? currentMode : 'SSB';

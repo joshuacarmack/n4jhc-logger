@@ -711,10 +711,10 @@ function renderRig() {
     el.className = 'rig-status ' + (w.heard ? 'on' : w.listening ? 'off' : 'bad');
   } else if (!r.enabled) { el.textContent = 'No radio'; el.className = 'rig-status off'; }
   else if (r.connected) {
-    el.textContent = `IC-7300 ${r.freqKhz ? r.freqKhz.toFixed(1) + ' kHz' : ''} ${r.mode || ''}${r.sending ? ' · SENDING' : ''}`;
+    el.textContent = `${r.model} ${r.freqKhz ? r.freqKhz.toFixed(1) + ' kHz' : ''} ${r.mode || ''}${r.sending ? ' · SENDING' : ''}`;
     el.className = 'rig-status ' + (r.sending ? 'sending' : 'on');
   } else { el.textContent = r.error ? `Radio: ${r.error}` : 'Radio not connected'; el.className = 'rig-status bad'; }
-  el.title = r.enabled ? `${r.port} at ${r.baud} baud, address ${r.address}h` : 'Set up a radio in Setup';
+  el.title = r.enabled ? r.make === 'kenwood' ? `${r.model} on ${r.port}` : `${r.port} at ${r.baud} baud, address ${r.address}h` : 'Set up a radio in Setup';
   const g = rigGroup();
   const ms = S.state.macros;
   $('macroBar').innerHTML = ms.map((m, i) => {
@@ -744,10 +744,10 @@ function renderKeyer() {
   const st = $('kStatus');
   if (!r.enabled) { st.textContent = 'No radio'; st.className = 'k-status off'; }
   else if (!r.connected) { st.textContent = r.error ? `Radio: ${r.error}` : 'Radio not connected'; st.className = 'k-status bad'; }
-  else { st.textContent = `IC-7300 ${r.freqKhz ? r.freqKhz.toFixed(1) + ' kHz' : ''} ${r.mode || ''}${r.sending ? '  ·  SENDING' : '  ·  ready'}`; st.className = 'k-status ' + (r.sending ? 'sending' : 'on'); }
+  else { st.textContent = `${r.model} ${r.freqKhz ? r.freqKhz.toFixed(1) + ' kHz' : ''} ${r.mode || ''}${r.sending ? '  ·  SENDING' : '  ·  ready'}`; st.className = 'k-status ' + (r.sending ? 'sending' : 'on'); }
   $('kHow').textContent = g === 'CW' ? 'CW: each key sends its text through the radio\'s keyer.'
     : g === 'PH' && ttsOn() ? `Phone: each key speaks its message with the computer's voice${S.state.voice.ptt === 'civ' ? ' and keys the radio' : ' (the radio\'s VOX keys it)'}. Calls are spelled phonetically.`
-    : g === 'PH' ? 'Phone: each key plays the radio\'s voice memory with the same number (T1 to T8).'
+    : g === 'PH' ? `Phone: each key plays the radio's voice memory with the same number (T1 to T${r.voiceCount}).`
     : 'Digital: messages are off. Switch the mode to CW or phone.';
   const off = !macrosReady();
   $('kButtons').innerHTML = S.state.macros.map((m, i) => {
@@ -792,6 +792,12 @@ async function renderRigSetup() {
   const r = S.state.rig;
   const set = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v ?? ''; };
   $('rEnabled').checked = r.enabled; $('rFollow').checked = r.follow;
+  const kenwood = r.make === 'kenwood';
+  set('rMake', r.make);
+  $('rHelpIcom').classList.toggle('hidden', kenwood); $('rHelpKenwood').classList.toggle('hidden', !kenwood);
+  $('vHelpIcom').classList.toggle('hidden', kenwood); $('vHelpKenwood').classList.toggle('hidden', !kenwood);
+  $('rAddressBox').classList.toggle('hidden', kenwood);
+  $('rBaudAuto').hidden = !kenwood; $('rBaudAuto').disabled = !kenwood;
   set('rBaud', String(r.baud)); set('rAddress', r.address); set('rWpm', r.wpm); set('rBreakIn', r.breakIn || 'semi');
   if (!S.ports) { S.ports = []; refreshPorts(); }
   const ports = S.ports.some((p) => p.path === r.port) || !r.port ? S.ports : [...S.ports, { path: r.port, label: `${r.port} (not found now)` }];
@@ -799,7 +805,7 @@ async function renderRigSetup() {
     $('rPort').innerHTML = '<option value="">Choose a port…</option>' + ports.map((p) => `<option value="${esc(p.path)}">${esc(p.label)}</option>`).join('');
     $('rPort').value = r.port || '';
   }
-  $('rigSetupState').textContent = !r.enabled ? 'Radio off.' : r.connected ? `Connected: ${r.freqKhz ? r.freqKhz.toFixed(1) + ' kHz ' : ''}${r.mode || ''}` : (r.error || 'Not connected yet');
+  $('rigSetupState').textContent = !r.enabled ? 'Radio off.' : r.connected ? `Connected to the ${r.model}: ${r.freqKhz ? r.freqKhz.toFixed(1) + ' kHz ' : ''}${r.mode || ''}` : (r.error || 'Not connected yet');
   if (!$('macroEdit').contains(document.activeElement)) {
     $('macroEdit').innerHTML = S.state.macros.map((m, i) => `<tr>
       <td><kbd>F${i + 1}</kbd></td>
@@ -1599,7 +1605,8 @@ function wire() {
   $('rEnabled').addEventListener('change', () => rigSet(() => ({ enabled: $('rEnabled').checked })));
   $('rFollow').addEventListener('change', () => rigSet(() => ({ follow: $('rFollow').checked })));
   $('rPort').addEventListener('change', () => rigSet(() => ({ port: $('rPort').value, enabled: true })));
-  $('rBaud').addEventListener('change', () => rigSet(() => ({ baud: Number($('rBaud').value) })));
+  $('rMake').addEventListener('change', () => rigSet(() => ({ make: $('rMake').value })));
+  $('rBaud').addEventListener('change', () => rigSet(() => ({ baud: Number($('rBaud').value) || 'auto' })));
   $('rAddress').addEventListener('change', () => rigSet(() => ({ address: $('rAddress').value.trim().replace(/h$/i, '').toUpperCase() || '94' })));
   $('rWpm').addEventListener('change', () => rigSet(() => ({ wpm: Math.max(6, Math.min(48, Number($('rWpm').value) || 22)) })));
   $('rBreakIn').addEventListener('change', () => rigSet(() => ({ breakIn: $('rBreakIn').value })));

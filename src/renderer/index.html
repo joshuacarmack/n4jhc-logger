@@ -240,13 +240,15 @@
             </div>
           <section class="spage hidden" data-page="radio">
             <h2 class="spage-title">Radio <span class="scope">this station</span></h2>
-            <p class="muted">Icom IC-7300 over its USB cable. On the radio: Menu › Set › Connectors › CI-V: CI-V USB Port <b>Unlink from [REMOTE]</b>, CI-V USB Baud Rate <b>19200</b>, CI-V Address <b>94h</b>. For CW the logger turns the radio's break-in (BK-IN) on if it is off; without it the radio only plays sidetone and doesn't transmit.</p>
+            <p class="muted" id="rHelpIcom">Icom IC-7300 over its USB cable. On the radio: Menu › Set › Connectors › CI-V: CI-V USB Port <b>Unlink from [REMOTE]</b>, CI-V USB Baud Rate <b>19200</b>, CI-V Address <b>94h</b>. For CW the logger turns the radio's break-in (BK-IN) on if it is off; without it the radio only plays sidetone and doesn't transmit.</p>
+            <p class="muted hidden" id="rHelpKenwood">Kenwood TS-480, TS-590S, TS-590SG, TS-890S, TS-990S or TS-2000: pick the port and the logger works out the model and the speed. The newer ones use a USB cable and need Kenwood's <b>virtual COM port driver</b> on Windows. The TS-480 and TS-2000 have no USB: use a USB to serial (RS-232) adapter and a straight cable to the radio's COM connector. Close any other program that uses the radio. For CW the logger turns the radio's break-in on if it is off.</p>
             <p><label class="inline"><input type="checkbox" id="rEnabled"> Use a radio at this station</label>
               <label class="inline"><input type="checkbox" id="rFollow"> Band, mode and kHz follow the radio</label></p>
             <div class="form-grid">
+              <label>Radio<select id="rMake"><option value="icom">Icom (IC-7300)</option><option value="kenwood">Kenwood</option></select></label>
               <label>Port<select id="rPort"></select></label>
-              <label>Baud<select id="rBaud"><option>4800</option><option>9600</option><option>19200</option><option>38400</option><option>57600</option><option>115200</option></select></label>
-              <label>CI-V address (hex)<input id="rAddress" placeholder="94"></label>
+              <label>Baud<select id="rBaud"><option id="rBaudAuto" value="auto">Auto</option><option>4800</option><option>9600</option><option>19200</option><option>38400</option><option>57600</option><option>115200</option></select></label>
+              <label id="rAddressBox">CI-V address (hex)<input id="rAddress" placeholder="94"></label>
               <label>Keyer WPM<input id="rWpm" type="number" min="6" max="48"></label>
               <label>Break-in for CW<select id="rBreakIn"><option value="semi">Turn on semi break-in (recommended)</option><option value="full">Turn on full break-in (QSK)</option><option value="leave">Leave as set on the radio</option></select></label>
             </div>
@@ -255,15 +257,16 @@
           <section class="spage hidden" data-page="voice">
             <h2 class="spage-title">Phone messages <span class="scope">this station</span></h2>
             <p class="muted">In phone, F1–F8 can play the radio's own voice memories, or the logger can speak each message with this computer's built-in voice (no internet needed), spelling calls phonetically. No recording needed, and it always says the call in the box.</p>
-            <p><label class="inline">Phone messages <select id="vSource"><option value="memory">Radio voice memories T1–T8</option><option value="tts">Synthesized voice (text to speech)</option></select></label></p>
+            <p><label class="inline">Phone messages <select id="vSource"><option value="memory">Radio voice memories</option><option value="tts">Synthesized voice (text to speech)</option></select></label></p>
             <div id="vTtsBox">
-              <p class="muted">IC-7300 setup for synthesized voice: on the radio, Menu › Set › Connectors › MOD Input › <b>DATA OFF MOD</b>: <b>MIC,USB</b> (or USB), and <b>USB MOD Level</b> about 50%. Pick the radio's sound device below (on Windows it shows as <b>USB Audio CODEC</b>). Set the level so ALC just moves on the meter.</p>
+              <p class="muted" id="vHelpIcom">IC-7300 setup for synthesized voice: on the radio, Menu › Set › Connectors › MOD Input › <b>DATA OFF MOD</b>: <b>MIC,USB</b> (or USB), and <b>USB MOD Level</b> about 50%. Pick the radio's sound device below (on Windows it shows as <b>USB Audio CODEC</b>). Set the level so ALC just moves on the meter.</p>
+              <p class="muted hidden" id="vHelpKenwood">Kenwood setup for synthesized voice: on the TS-590S, TS-590SG, TS-890S and TS-990S, set the radio's data audio source to <b>USB</b> (menu 63 on the TS-590S, 69 on the TS-590SG) and the USB audio input level to about the middle (64 on the TS-590S, 71 on the TS-590SG), then pick the radio's sound device below (on Windows it shows as <b>USB Audio CODEC</b>). The TS-480 and TS-2000 have no sound over USB: they need an audio cable or interface from this computer to the radio. The TS-2000 transmits its microphone input when the logger keys it, so the audio has to go in there. Set the level so ALC just moves on the meter.</p>
               <div class="form-grid">
                 <label>Voice<select id="vVoice"></select></label>
                 <label>Speed<select id="vRate"></select></label>
                 <label>Volume<input id="vVolume" type="range" min="10" max="100" step="5"></label>
                 <label class="span2">Sound out to the radio<select id="vOutput"></select></label>
-                <label>Transmit<select id="vPtt"><option value="civ">Key the radio over CI-V (recommended)</option><option value="vox">Don't key: the radio's VOX does it</option></select></label>
+                <label>Transmit<select id="vPtt"><option value="civ">Key the radio from the logger (recommended)</option><option value="vox">Don't key: the radio's VOX does it</option></select></label>
                 <label>Wait after keying (ms)<input id="vLead" type="number" min="0" max="1000" step="50"></label>
               </div>
               <div id="vNeural">

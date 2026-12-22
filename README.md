@@ -14,7 +14,7 @@ A networked, offline-first ham radio logger built for W4TRC's ARRL Field Day ope
 - Club recap as a Markdown post with a sections map, ready to drop into w4trc.org's `src/content/posts` (Score tab).
 - Big needed-sections board in its own window for a second screen or TV (Sections tab › Big needed view, F11 for full screen).
 - Visitor screen for a TV or spare laptop: full-screen map, score, rate and latest contacts in plain words, with no internet needed (see below).
-- Icom IC-7300 over USB: frequency and mode follow the radio, F1 to F8 send CW messages, play the radio's voice memories or speak phone messages with the computer's own voice (no internet needed), and a Stream Deck can trigger them.
+- Icom IC-7300 over USB: frequency and mode follow the radio, F1 to F8 send CW messages, play the radio's voice memories or speak phone messages with the computer's own voice (no internet needed), and a Stream Deck can trigger them. Kenwood radios (TS-480, TS-590S, TS-590SG, TS-890S, TS-990S, TS-2000) work the same way.
 
 - Printable QSL card labels (Avery 5160 to 5163), a QSL card list and a contact report, as PDFs made offline (Setup › Print and QSL).
 - Special event and everyday logging with signal reports, name, city, state and notes, each event in its own log.
@@ -93,6 +93,14 @@ Every station also serves a read-only admin page on **TCP 47813**: every compute
 4. The **Keyer** tab shows all eight messages as big buttons with exactly what each will send (CW text with the call filled in, or the voice memory number), plus Stop, keyer speed and a box for any CW text. F1 to F8 send the same messages from anywhere. In CW the radio's own keyer sends the text (CQ, exchange, TU, and so on; `{MYCALL}` `{MYCLASS}` `{MYSECT}` `{CALL}` `{OP}` fill in). In phone, F*n* plays the radio's voice memory T*n*: record them first on the radio's VOICE screen (MENU › VOICE, in SSB mode). Esc stops sending; PgUp and PgDn change the keyer speed.
 5. **Synthesized voice (no recording):** Setup › Radio › Phone messages › **Synthesized voice**. The logger speaks each message's *Spoken* text with the computer's built-in text to speech (Windows voices, or macOS `say`; works offline), spells calls phonetically ("Whiskey Four Tango Romeo Charlie"), says the section by name, keys the radio over CI-V and plays the sound into the IC-7300's USB audio. On the radio: Menu › Set › Connectors › MOD Input › **DATA OFF MOD: MIC,USB** (or USB) and USB MOD Level about 50%. Pick the radio's sound device (**USB Audio CODEC** on Windows) in the same setup. For a voice that sounds like a person, download one of the **Natural voices** listed there (Piper neural voices run by sherpa-onnx on the computer; about 67 MB each, once per station, then offline). With synthesized voice on, "Enter sends messages" works in phone too, and the Keyer tab has a box to say any text. Messages are shared by every station and edited in Setup (password).
 
+### Kenwood
+
+In Setup › Radio pick **Kenwood** and the port. The logger finds the speed and the model (TS-480, TS-590S, TS-590SG, TS-890S, TS-990S, TS-2000) by itself. On Windows the USB models need Kenwood's virtual COM port driver; the TS-480 and TS-2000 need a USB to RS-232 adapter and a straight cable. Close other programs that use the radio.
+
+- The radio's own voice memories number three on the TS-480 and TS-2000, four on the TS-590, six on the TS-890S and TS-990S, and are an optional unit on some models. The other F-keys need synthesized voice.
+- Synthesized voice on the TS-590 and up: set the radio's data audio source to USB. The older two need an audio cable to the radio.
+- Written from Kenwood's command guides and tested only against a pretend radio. The TS-2000's CW stop and voice memories are assumed to match the TS-480's.
+
 Other Icom radios that use CI-V (IC-7610, IC-705, IC-9700) should work with their own CI-V address; only the IC-7300 has been designed for.
 
 ### Stream Deck
@@ -134,7 +142,7 @@ Setup can be locked with a simple settings password (Setup tab). Operator, band,
 ## Code layout
 
 - `src/core/` has the logic with no Electron in it, so it is unit tested: rules, bands and modes, sections, the SQLite log store with its change log, scoring, ADIF and Cabrillo.
-- `src/rig/` talks to the radio (Icom CI-V) and fills in the F1 to F8 messages. `test/fake-ic7300.js` is a pretend radio; run with `N4JHC_FAKE_RIG=1` and pick port FAKE to try it without one.
+- `src/rig/` talks to the radio (`icom.js` for CI-V, `kenwood.js`, on a shared `serial-rig.js`) and fills in the F1 to F8 messages. `test/fake-ic7300.js` and `test/fake-kenwood.js` are pretend radios; run with `N4JHC_FAKE_RIG=1` and pick port FAKE to try it without one.
 - `src/net/` is LAN sync, the dashboard uploader and the admin dashboard server; `src/admin/` is the admin page itself.
 - `src/main/` is the Electron main process and the preload bridge.
 - `src/renderer/` is the UI (plain HTML, CSS and JS, Leaflet for the map).
