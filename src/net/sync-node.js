@@ -88,6 +88,7 @@ class SyncNode extends EventEmitter {
     this.announceEveryMs = announceEveryMs;
     this.discovery = discovery;
     this.peers = new Map(); // key "address:port" -> peer record
+    this.foreign = new Map(); // stations announcing another event key: id -> last heard
     this.inFlight = new Set();
     this.timers = [];
     this.server = null;
@@ -194,6 +195,18 @@ class SyncNode extends EventEmitter {
   onlinePeerKeys() {
     const now = Date.now();
     return [...this.peers.entries()].filter(([, p]) => p.id && p.id !== this.stationId && p.lastSeen && now - p.lastSeen < ONLINE_MS).map(([k]) => k);
+  }
+
+  // How many loggers with another event key were heard in the last minute.
+  foreignCount() {
+    if (!this.key()) return 0;
+    for (const [id, at] of this.foreign) if (Date.now() - at > 60000) this.foreign.delete(id);
+    return this.foreign.size;
+  }
+
+  // Manual peers that have never answered.
+  silentManualPeers() {
+    return [...this.peers.values()].filter((p) => p.manual && !p.id && p.lastError).map((p) => ({ address: p.address, error: p.lastError }));
   }
 
   _baseUrl(peer) {
@@ -454,7 +467,12 @@ class SyncNode extends EventEmitter {
     let msg;
     try { msg = JSON.parse(buf.toString('utf8')); } catch { return; }
     if (!msg || (msg.t !== 'n4jhc' && msg.t !== 'n4jhc-poke') || msg.id === this.stationId) return;
-    if (!this.key() || msg.k !== keyId(this.key())) { this.stats.udp.foreignKey++; return; }
+    if (!this.key() || msg.k !== keyId(this.key())) {
+      this.stats.udp.foreignKey++;
+      if (this.foreign.size < 100 || this.foreign.has(msg.id)) this.foreign.set(msg.id, Date.now());
+      return;
+    }
+    this.foreign.delete(msg.id);
     if (msg.t === 'n4jhc-poke') this.stats.udp.pokesIn++; else this.stats.udp.announcesIn++;
     const k = this._ensurePeer(rinfo.address, Number(msg.port));
     if (msg.t === 'n4jhc-poke' || !this.peers.get(k).lastSeen) this._pullFrom(k);

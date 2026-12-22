@@ -57,6 +57,10 @@ The first time the app starts on Windows, the firewall asks whether to allow it 
 
 Every station keeps the whole log, so any station can be unplugged: the others carry on, and it catches up when it comes back. Every station with internet uploads to the dashboard, and the Worker keeps one copy of each QSO.
 
+### Ready check
+
+Before the event, turn every station on, connect the radios and open the **Ready check** tab on any of them. Each station gets a row: on, newest version, synced, same event, settings password set, radio connected, dashboard connected. Below it is what to fix (✗) and what is worth a look (⚠), such as a station with no radio set up. **Check again** also asks GitHub for the newest version. Stations heard in the last 60 days stay listed when they are off; **Remove** takes one off until it comes back. The next contest's dates come from `EVENT_CHOICES` in `src/core/rules.js`. Error details show only while settings are unlocked.
+
 ### Network admin dashboard
 
 Every station also serves a read-only admin page on **TCP 47813**: every computer (host, OS, IPs, CPU, memory, battery or AC, app version, uptime, radio, backup), a who-can-reach-whom mesh with round-trip times, per-link counters (pulls, failures, bytes, changes, clock difference), how many changes each station is missing, sync traffic for the last hour, refused requests from stations with the wrong event key, admin logins, a merged event log, every contact in the log with search and filters (band, mode, station, operator, dupes), and who edited or deleted contacts, with the old and new values. The station you open it on asks the others for their status over the signed sync link, so one address shows the whole network.
