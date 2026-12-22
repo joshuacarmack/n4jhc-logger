@@ -1,7 +1,7 @@
 'use strict';
 
-// A still picture of the section map for the web recap: sections worked filled
-// in, the rest grey. Plain SVG, so it needs no browser, tiles or internet.
+// The section map as plain SVG, so it needs no tiles or internet: a still picture
+// for the web recap, and the shapes for the visitor screen to colour in itself.
 
 const W = 1000;
 const H = 640;
@@ -49,21 +49,32 @@ function path(geometry, view) {
   return d;
 }
 
-// geo: assets/geo/sections.geojson, parsed. worked: section codes.
+// Every shape as { sections, d }, d being its SVG path. Ontario is one shape
+// holding four sections; every other shape is one section.
+// geo: assets/geo/sections.geojson, parsed.
+function sectionMapShapes(geo) {
+  const shapes = (features, view) => features
+    .map((f) => ({ sections: f.properties.sections || [f.properties.code], d: path(f.geometry, view) }))
+    .filter((s) => s.d);
+  const inInset = new Set(INSETS.flatMap((i) => i.codes));
+  return {
+    main: shapes(geo.features.filter((f) => !inInset.has(f.properties.code)), MAIN),
+    insets: INSETS.map((i) => ({ label: i.label, box: i.box, shapes: shapes(geo.features.filter((f) => i.codes.includes(f.properties.code)), i) })),
+  };
+}
+
+// worked: section codes.
 function sectionMapSvg(geo, worked) {
   const done = new Set(worked);
-  const shapes = (features, view) => features.map((f) => {
-    const d = path(f.geometry, view);
-    return d ? `<path class="${done.has(f.properties.code) ? 'w' : 'n'}" d="${d}"/>` : '';
-  }).join('');
-  const inInset = new Set(INSETS.flatMap((i) => i.codes));
-  const insets = INSETS.map((i) => `<rect class="box" x="${i.box[0]}" y="${i.box[1]}" width="${i.box[2]}" height="${i.box[3]}" rx="4"/>`
-    + shapes(geo.features.filter((f) => i.codes.includes(f.properties.code)), i)
+  const map = sectionMapShapes(geo);
+  const draw = (shapes) => shapes.map((s) => `<path class="${s.sections.some((c) => done.has(c)) ? 'w' : 'n'}" d="${s.d}"/>`).join('');
+  const insets = map.insets.map((i) => `<rect class="box" x="${i.box[0]}" y="${i.box[1]}" width="${i.box[2]}" height="${i.box[3]}" rx="4"/>`
+    + draw(i.shapes)
     + `<text x="${i.box[0] + 6}" y="${i.box[1] + 14}">${i.label}</text>`).join('');
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
 <style>.w{fill:#1d5fa8}.n{fill:#d5d9de}.w,.n{stroke:#fff;stroke-width:.8;stroke-linejoin:round}.box{fill:#fff;stroke:#9aa3ad}text{font:12px system-ui,sans-serif;fill:#222}</style>
 <rect width="${W}" height="${H}" fill="#fff"/>
-${shapes(geo.features.filter((f) => !inInset.has(f.properties.code)), MAIN)}
+${draw(map.main)}
 ${insets}
 <rect class="w" x="490" y="608" width="16" height="16"/><text x="512" y="621">Worked</text>
 <rect class="n" x="572" y="608" width="16" height="16"/><text x="594" y="621">Not worked</text>
@@ -71,4 +82,4 @@ ${insets}
 `;
 }
 
-module.exports = { sectionMapSvg };
+module.exports = { sectionMapSvg, sectionMapShapes };

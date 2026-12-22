@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'">
+  <title>Visitor screen</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="visitor.css">
+</head>
+<body class="visitor">
+  <header>
+    <h1 id="vCall"></h1>
+    <div id="vEvent"></div>
+    <div id="vCut" class="hidden">Waiting for the logging stations…</div>
+    <div id="vClock"></div>
+  </header>
+  <main>
+    <section class="v-map">
+      <svg id="vMap" viewBox="0 -100 1000 740" role="img" aria-label="Map of the places reached"></svg>
+      <div class="v-caption"><span class="v-key"></span><span id="vCaption"></span></div>
+    </section>
+    <section class="v-side">
+      <div id="vTiles"></div>
+      <div class="v-rate">
+        <h2>Contacts every 10 minutes, last 3 hours</h2>
+        <div id="vBars"></div>
+      </div>
+      <h2>Latest contacts</h2>
+      <ol id="vLatest"></ol>
+    </section>
+  </main>
+  <footer>
+    <div id="vOnAir"></div>
+    <div id="vAbout"></div>
+  </footer>
+  <div id="vHelp">Esc closes this screen · F11 full screen on or off</div>
+  <script type="module" src="visitor.js"></script>
+</body>
+</html>

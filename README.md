@@ -13,6 +13,7 @@ A networked, offline-first ham radio logger built for W4TRC's ARRL Field Day ope
 - Bonus checklist with proof notes, and a printable submission summary for the ARRL entry form (Score tab).
 - Club recap as a Markdown post with a sections map, ready to drop into w4trc.org's `src/content/posts` (Score tab).
 - Big needed-sections board in its own window for a second screen or TV (Sections tab › Big needed view, F11 for full screen).
+- Visitor screen for a TV or spare laptop: full-screen map, score, rate and latest contacts in plain words, with no internet needed (see below).
 - Icom IC-7300 over USB: frequency and mode follow the radio, F1 to F8 send CW messages, play the radio's voice memories or speak phone messages with the computer's own voice (no internet needed), and a Stream Deck can trigger them.
 
 - Printable QSL card labels (Avery 5160 to 5163), a QSL card list and a contact report, as PDFs made offline (Setup › Print and QSL).
@@ -62,6 +63,14 @@ Every station keeps the whole log, so any station can be unplugged: the others c
 ### Ready check
 
 Before the event, turn every station on, connect the radios and open the **Ready check** tab on any of them. Each station gets a row: on, newest version, synced, same event, settings password set, radio connected, dashboard connected. Below it is what to fix (✗) and what is worth a look (⚠), such as a station with no radio set up. **Check again** also asks GitHub for the newest version. Stations heard in the last 60 days stay listed when they are off; **Remove** takes one off until it comes back. The next contest's dates come from `EVENT_CHOICES` in `src/core/rules.js`. Error details show only while settings are unlocked.
+
+### Visitor screen
+
+**Visitor screen** on the Sections, Map or States tab opens a full-screen board for guests: the map filling in, contacts, score, the last hour, the latest contacts with place names, and who is on the air. It reads this station's own log, so it needs no internet.
+
+- **TV on a logging PC:** connect the TV as a second screen (extended, not mirrored) before opening it, and it goes there by itself.
+- **Spare laptop:** install the logger, set the same event key so it syncs, leave the operator signed out and open the visitor screen. The other stations then don't warn about sharing its band.
+- Esc closes it, F11 switches full screen. It keeps the display awake and follows the station's Day or Night theme.
 
 ### Network admin dashboard
 
