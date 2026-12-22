@@ -156,6 +156,19 @@ function eventIdFor(ev = {}) {
   return `${ev.contest === 'WFD' ? 'WFD' : 'FD'}${ev.year || DEFAULT_YEAR}`;
 }
 
+// When contacts count, as { start, end } in ms (end is the first moment after).
+// Field Day is the 4th full weekend of June, 1800z Saturday to 2059z Sunday
+// (https://www.arrl.org/field-day-rules); Winter Field Day the 4th full weekend
+// of January, 1600z Saturday to 2159z Sunday (2027 rules v3). Null for other logs.
+function contestWindow(ev) {
+  if (isGeneral(ev)) return null;
+  const wfd = ev.contest === 'WFD';
+  const year = ev.year || DEFAULT_YEAR;
+  const month = wfd ? 0 : 5;
+  const saturday = 1 + (6 - new Date(Date.UTC(year, month, 1)).getUTCDay()) + 21;
+  return { start: Date.UTC(year, month, saturday, wfd ? 16 : 18), end: Date.UTC(year, month, saturday + 1, wfd ? 22 : 21) };
+}
+
 // Class sent in the exchange: transmitter count (1-99) and a letter. ARRL Field
 // Day uses A-F; Winter Field Day uses H, I, O or M. DX stations send one too.
 function parseClass(text, letters = 'ABCDEF') {
@@ -164,4 +177,4 @@ function parseClass(text, letters = 'ABCDEF') {
   return { transmitters: Number(m[1]), letter: m[2], text: m[1] + m[2] };
 }
 
-module.exports = { FIELD_DAY, WINTER_FIELD_DAY, DEFAULT_YEAR, EVENT_CHOICES, GENERAL_ID, isGeneral, isGeneralId, isPublic, specialEventId, rulesFor, eventIdFor, parseClass };
+module.exports = { FIELD_DAY, WINTER_FIELD_DAY, DEFAULT_YEAR, EVENT_CHOICES, GENERAL_ID, isGeneral, isGeneralId, isPublic, specialEventId, rulesFor, eventIdFor, contestWindow, parseClass };

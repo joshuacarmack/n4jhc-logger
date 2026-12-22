@@ -35,6 +35,7 @@ const { listContacts, matchesText } = require('../core/contacts');
 const { listHistory } = require('../core/history');
 const { startAdminServer, gatherStations } = require('../net/admin-server');
 const { buildReadiness } = require('../core/readiness');
+const { checkLog } = require('../core/log-check');
 const { WsjtxListener, DEFAULT_PORT: WSJTX_PORT, SPECIAL_OPS, FIELD_DAY_OP } = require('../rig/wsjtx');
 const { logWsjtxQso } = require('../rig/wsjtx-log');
 
@@ -548,6 +549,17 @@ async function readiness() {
   return buildReadiness({ status, known: rememberStations(), full: authStatus().unlocked, foreignKeys: sync.foreignCount(), silent: sync.silentManualPeers() });
 }
 
+// The log check, with the contacts each finding is about. What someone marked as
+// right is shared, one setting per finding, so two stations never undo each other.
+function logCheck() {
+  const ev = event();
+  const qsos = store.allQsos();
+  const byId = new Map(qsos.map((q) => [q.id, q]));
+  const r = checkLog(qsos, ev, store.sharedWithPrefix(`logok:${eventIdFor(ev)}:`));
+  const show = (f) => ({ ...f, total: f.ids.length, qsos: f.ids.slice(0, 20).map((id) => byId.get(id)) });
+  return { contacts: r.contacts, open: r.open.map(show), accepted: r.accepted.map(show) };
+}
+
 // The admin page takes the settings password; with none set, the event key.
 function checkAdminPassword(pw) {
   if (shared('settings_password', null)) return passwordMatches(pw) ? { ok: true } : { ok: false, reason: 'Wrong password' };
@@ -1043,6 +1055,14 @@ function registerIpc() {
     const known = rememberStations();
     store.setMeta('known_stations', { ...known, [id]: { name: '', lastSeen: 0, ...known[id], removedAt: Date.now() } });
     return readiness();
+  });
+  handle('check:get', () => logCheck());
+  handle('check:accept', (key, on) => {
+    const name = `logok:${eventIdFor(event())}:${key}`;
+    if (on) store.setShared(name, { by: station().operator, at: Date.now() });
+    else if (store.getShared(name)) store.setShared(name, false);
+    changed();
+    return logCheck();
   });
   handle('call:check', (call, band, modeGroup) => store.checkCall(call, band, modeGroup, station().role));
   handle('section:suggest', (text) => suggestSections(text));
