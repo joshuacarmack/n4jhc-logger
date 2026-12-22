@@ -33,7 +33,8 @@ const { checkForUpdate, REPO } = require('./update-check');
 const APP_VERSION = require('../../package.json').version;
 const { listContacts, matchesText } = require('../core/contacts');
 const { listHistory } = require('../core/history');
-const { startAdminServer } = require('../net/admin-server');
+const { startAdminServer, gatherStations } = require('../net/admin-server');
+const { buildReadiness } = require('../core/readiness');
 const { WsjtxListener, DEFAULT_PORT: WSJTX_PORT, SPECIAL_OPS, FIELD_DAY_OP } = require('../rig/wsjtx');
 const { logWsjtxQso } = require('../rig/wsjtx-log');
 
@@ -234,6 +235,7 @@ function eventContext() {
 // telling the operator. Nothing is downloaded or installed by the app.
 let updateInfo = null;
 let updateLastChecked = 0;
+let latestRelease = ''; // the newest version GitHub told us about, '' until asked
 const UPDATE_EVERY_MS = 6 * 60 * 60 * 1000;
 
 function updateChecksOn() {
@@ -245,6 +247,7 @@ async function runUpdateCheck(force = false) {
   const { reached, update: found } = await checkForUpdate(APP_VERSION);
   if (!reached) return { ...updateView(), unreachable: true }; // offline: keep what we knew
   updateLastChecked = Date.now();
+  latestRelease = found ? found.version : APP_VERSION;
   const changed = JSON.stringify(found) !== JSON.stringify(updateInfo);
   updateInfo = found;
   if (found) startAutoDownload();
@@ -496,6 +499,7 @@ function localStatus() {
       version: app.getVersion(), electron: process.versions.electron, node: process.versions.node, chrome: process.versions.chrome,
       platform: process.platform, arch: process.arch, osRelease: os.release(), osVersion: typeof os.version === 'function' ? os.version() : '',
       hostname: os.hostname(), pid: process.pid,
+      latest: latestRelease, updateReady: autoState && autoState.status === 'downloaded' ? autoState.version : '',
     },
     system: {
       uptimeS: Math.round(os.uptime()), appUptimeS: Math.round(process.uptime()), cpuPct: cpuSample.pct, cpuCount: os.cpus().length,
@@ -516,7 +520,32 @@ function localStatus() {
     backup: store.getMeta('last_backup', null),
     warnings: net.warnings,
     keyId: net.keyId,
+    keySet: net.keySet,
+    passwordSet: Boolean(shared('settings_password', null)),
   };
+}
+
+// ---- ready check -------------------------------------------------------------
+// Stations heard before, so the Ready check can say one is missing even after
+// this logger restarts. Kept on this station only.
+const KNOWN_STATION_MS = 60 * 24 * 60 * 60 * 1000;
+
+function rememberStations() {
+  if (!store || !sync) return {};
+  const now = Date.now();
+  const known = store.getMeta('known_stations', {});
+  const next = Object.fromEntries(Object.entries(known).filter(([id, k]) => id !== store.stationId && now - k.lastSeen < KNOWN_STATION_MS));
+  for (const p of sync.peerList()) if (p.id && p.lastSeen && p.lastSeen > (next[p.id]?.lastSeen || 0)) next[p.id] = { ...next[p.id], name: p.name, lastSeen: p.lastSeen };
+  if (JSON.stringify(next) !== JSON.stringify(known)) store.setMeta('known_stations', next);
+  return next;
+}
+
+let releaseAskedAt = 0;
+async function readiness() {
+  // Not asked since the logger started, or there was no internet then: ask now, without waiting.
+  if (!latestRelease && Date.now() - releaseAskedAt > 60000) { releaseAskedAt = Date.now(); runUpdateCheck().catch(() => {}); }
+  const status = await gatherStations(sync, localStatus());
+  return buildReadiness({ status, known: rememberStations(), full: authStatus().unlocked, foreignKeys: sync.foreignCount(), silent: sync.silentManualPeers() });
 }
 
 // The admin page takes the settings password; with none set, the event key.
@@ -1007,6 +1036,14 @@ function registerIpc() {
     await shell.openExternal(`http://127.0.0.1:${adminServer.port}/`);
     return true;
   });
+  handle('ready:get', () => readiness());
+  handle('ready:recheck', async () => { await runUpdateCheck(true); return readiness(); });
+  // Take a station that isn't coming off the Ready check. It is listed again if it comes back.
+  handle('ready:remove', (id) => {
+    const known = rememberStations();
+    store.setMeta('known_stations', { ...known, [id]: { name: '', lastSeen: 0, ...known[id], removedAt: Date.now() } });
+    return readiness();
+  });
   handle('call:check', (call, band, modeGroup) => store.checkCall(call, band, modeGroup, station().role));
   handle('section:suggest', (text) => suggestSections(text));
 
@@ -1308,6 +1345,7 @@ app.whenReady().then(() => {
   backupTimer = setInterval(runBackup, BACKUP_EVERY_MS);
   sampleCpu();
   setInterval(sampleCpu, 5000);
+  setInterval(rememberStations, 30000);
   applyAdminServer();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });

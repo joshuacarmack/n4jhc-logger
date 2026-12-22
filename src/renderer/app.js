@@ -471,6 +471,52 @@ function ago(ms) {
   return s < 60 ? `${s}s ago` : `${Math.round(s / 60)}m ago`;
 }
 
+// ---- ready check ---------------------------------------------------------
+const READY_ICON = { ok: '✓', warn: '⚠', bad: '✗', unknown: '' };
+let readyTimer = null;
+let readyAsk = 0;
+
+function readyShown() {
+  return !$('tab-ready').classList.contains('hidden');
+}
+
+// Asks every station, so it only runs while the tab is open.
+async function loadReady(ask = api.getReady) {
+  clearTimeout(readyTimer);
+  const mine = ++readyAsk; // a slower, older answer must not replace a newer one
+  try {
+    const r = await call(ask());
+    if (mine !== readyAsk) return;
+    renderReady(r);
+  } catch (err) {
+    if (mine !== readyAsk) return;
+    $('readyAt').textContent = `Could not check: ${err.message}`;
+  }
+  clearTimeout(readyTimer);
+  if (readyShown()) readyTimer = setTimeout(() => { if (readyShown()) loadReady(); }, 5000);
+}
+
+function renderReady(r) {
+  const things = (n) => `${n} thing${n === 1 ? '' : 's'}`;
+  const head = r.state === 'bad' ? `Not ready: ${things(r.bad)} to fix${r.warn ? `, ${r.warn} to look at` : ''}`
+    : r.state === 'warn' ? `Nothing broken, ${things(r.warn)} to look at` : 'Ready: everything checks out';
+  $('readyHead').className = `ready-head ${r.state}`;
+  $('readyHead').innerHTML = `<b>${READY_ICON[r.state]} ${esc(head)}</b><span>${r.on} of ${r.stations.length} station${r.stations.length === 1 ? '' : 's'} on · ${esc(r.event)}</span>`;
+  $('readyAt').textContent = `Checked ${new Date(r.at).toLocaleTimeString()}. Updates by itself while this tab is open.`;
+  $('readyTable').innerHTML = `<table class="peers ready"><thead><tr><th>Station</th>${r.checks.map((c) => `<th>${esc(c.label)}</th>`).join('')}</tr></thead><tbody>${r.stations.map((s) => `
+    <tr><td><b>${esc(s.name)}</b>${s.self ? ' <span class="muted small">this one</span>' : ''}${s.on ? '' : `<br><span class="muted small">${s.lastSeen ? `last heard ${esc(ago(s.lastSeen))}` : 'not heard'}</span> <button class="ready-rm" data-ready-rm="${esc(s.id)}" title="Take it off this list until it comes back">Remove</button>`}</td>
+    ${r.checks.map((c) => { const k = s.checks[c.id]; return `<td class="rc ${k.state}"><span class="ri">${READY_ICON[k.state]}</span> ${esc(k.text)}</td>`; }).join('')}</tr>`).join('')}</tbody></table>`;
+  const everyone = r.on > 1 ? r.on : Infinity;
+  const who = (t) => (!t.stations.length ? '' : `<b>${t.check !== 'on' && t.stations.length === everyone ? 'Every station' : esc(t.stations.join(', '))}:</b> `);
+  // Event, password and dashboard are shared, so they can be fixed from here.
+  const canFix = (t) => t.page && (t.self || !t.stations.length || ['event', 'password', 'dashboard'].includes(t.page));
+  const list = (state, title) => {
+    const items = r.todo.filter((t) => t.state === state);
+    return items.length ? `<h3>${title}</h3><ul class="ready-todo">${items.map((t) => `<li class="${state}"><span class="ri">${READY_ICON[state]}</span><span>${who(t)}${esc(t.text)}</span>${canFix(t) ? `<button data-ready-go="${esc(t.page)}">Open in Setup</button>` : ''}</li>`).join('')}</ul>` : '';
+  };
+  $('readyTodo').innerHTML = list('bad', 'Fix before the event') + list('warn', 'Worth a look');
+}
+
 function renderNetwork() {
   const n = S.state.network;
   const online = n.peers.filter((p) => p.online).length;
@@ -1311,6 +1357,7 @@ function wire() {
     document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('active', x === b));
     document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('hidden', t.id !== `tab-${b.dataset.tab}`));
     if (b.dataset.tab === 'setup') { renderRigSetup(); showSetupPage(S.setupPage); }
+    if (b.dataset.tab === 'ready') loadReady();
     if (b.dataset.tab === 'map') initMap().catch((err) => setStatus(`Map failed: ${err.message}`, 'bad'));
   });
   $('neededOnly').addEventListener('change', () => renderSections());
@@ -1448,6 +1495,18 @@ function wire() {
     renderOperators();
   });
   const showTab = (name) => document.querySelector(`#tabs [data-tab="${name}"]`).click();
+  $('btnRecheck').addEventListener('click', async () => {
+    $('btnRecheck').disabled = true;
+    $('readyAt').textContent = 'Checking…';
+    await loadReady(api.recheckReady);
+    $('btnRecheck').disabled = false;
+  });
+  $('tab-ready').addEventListener('click', (e) => {
+    const go = e.target.closest('[data-ready-go]');
+    if (go) { showTab('setup'); showSetupPage(go.dataset.readyGo); }
+    const rm = e.target.closest('[data-ready-rm]');
+    if (rm) loadReady(() => api.removeReady(rm.dataset.readyRm));
+  });
   $('kButtons').addEventListener('click', (e) => { const b = e.target.closest('[data-macro]'); if (b) { runMacro(Number(b.dataset.macro)); F.call.focus(); } });
   $('kStop').addEventListener('click', () => { stopSending(); F.call.focus(); });
   $('kEsm').addEventListener('change', async () => { await call(api.setStation({ esm: $('kEsm').checked })); await refresh(); F.call.focus(); });

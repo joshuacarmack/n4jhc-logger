@@ -15,6 +15,7 @@ bump `version` in package.json to match, and run the release workflow.
   - **QSL card list**: who to send cards to, one line per station, with boxes to tick for sent and received. Mailing addresses are not in the log.
   - **Contact report**: every contact in order with its details.
   - Print everyone, only the calls you type, or a range of dates.
+- New Ready check tab: one screen to look at before the event. For every station it shows whether it is on, has the newest version, is synced, is on the same event, has a settings password, and whether its radio and the public dashboard are connected. Below that is a list of what to fix, with a button to the right Setup page. It also says when the stations are set to a different contest than the one coming up, when a station that was here before is missing, and when a logger nearby has a different event key. Update every station first: older versions can't report everything.
 
 ## 0.1.9 - 2026-12-21
 

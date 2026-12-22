@@ -93,6 +93,7 @@
         <button data-tab="keyer">Keyer</button>
         <button data-tab="bandplan">Band plan</button>
         <button data-tab="score">Score</button>
+        <button data-tab="ready">Ready check</button>
         <button data-tab="network">Network</button>
         <button data-tab="setup">Setup</button>
       </nav>
@@ -171,6 +172,14 @@
           <span><input id="scoreUnlockPw" type="password" autocomplete="off" placeholder="Settings password"> <button id="btnScoreUnlock">Unlock</button> <span id="scoreUnlockMsg" class="status bad"></span></span></div>
         <p class="muted contest-only" id="bonusHelp">Tick a bonus when it is done and write where the proof is (photo, radiogram, sign-in sheet). Shared by every station. Greyed bonuses don't apply to your class.</p>
         <table id="bonusList" class="bonus-list"></table>
+      </div>
+
+      <div class="tab hidden" id="tab-ready">
+        <div id="readyHead" class="ready-head"></div>
+        <p><button id="btnRecheck">Check again</button> <span id="readyAt" class="muted small"></span></p>
+        <div id="readyTable" class="hscroll"></div>
+        <div id="readyTodo"></div>
+        <p class="muted small">Run this before the event, with every station on and its radio connected. Is a station missing from the list? It needs to be on, on the same wifi, and have the same event key (Setup › Network).</p>
       </div>
 
       <div class="tab hidden" id="tab-network">
