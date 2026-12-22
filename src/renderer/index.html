@@ -93,7 +93,6 @@
         <button data-tab="keyer">Keyer</button>
         <button data-tab="bandplan">Band plan</button>
         <button data-tab="score">Score</button>
-        <button data-tab="print">Print</button>
         <button data-tab="network">Network</button>
         <button data-tab="setup">Setup</button>
       </nav>
@@ -174,32 +173,6 @@
         <table id="bonusList" class="bonus-list"></table>
       </div>
 
-      <div class="tab hidden" id="tab-print">
-        <h3>Which contacts <span class="muted small" id="pLog"></span></h3>
-        <div class="form-grid">
-          <label class="span2">Only these calls (blank for everyone)<input id="pCalls" placeholder="K1ABC W5XYZ" autocomplete="off" spellcheck="false"></label>
-          <label>From (UTC date)<input id="pFrom" type="date"></label>
-          <label>To (UTC date)<input id="pTo" type="date"></label>
-        </div>
-        <p id="pCount" class="print-count"></p>
-        <p id="pMissing" class="warnbox hidden"></p>
-        <h3>QSL card labels</h3>
-        <p class="muted">One label per station with date, UTC time, band, mode<span class="general-only">, the signal report you gave</span> and our call. Several contacts with the same station share a label.</p>
-        <div class="form-grid">
-          <label class="span2">Label sheet<select id="pSheet"></select></label>
-          <label>Closing<select id="pClosing"></select></label>
-          <label>Start at label<input id="pStart" type="number" min="1" value="1" title="On a sheet with some labels already used: count across, then down"></label>
-          <label>Move right (in)<input id="pNudgeX" type="number" min="-0.25" max="0.25" step="0.01" value="0"></label>
-          <label>Move down (in)<input id="pNudgeY" type="number" min="-0.25" max="0.25" step="0.01" value="0"></label>
-        </div>
-        <p><label class="inline"><input type="checkbox" id="pOutlines"> Draw label outlines, for a test on plain paper</label></p>
-        <p><button id="btnLabels" class="primary" data-print="labels">QSL labels…</button> <span id="pLabels" class="muted"></span></p>
-        <p class="muted small">Print the PDF at <b>Actual size</b> or 100%, not Fit to page. Print a test on plain paper first and hold it up against a label sheet; if it is off, use Move right and Move down (negative numbers go left and up).</p>
-        <h3>Lists</h3>
-        <p><button data-print="cards">QSL card list…</button> <span class="muted">Who to send cards to: one line per station, with boxes to tick for sent and received. Mailing addresses are not in the log.</span></p>
-        <p><button data-print="report">Contact report…</button> <span class="muted">Every contact in order, with all its details.</span></p>
-      </div>
-
       <div class="tab hidden" id="tab-network">
         <div id="netWarnings"></div>
         <h3>Stations</h3>
@@ -221,10 +194,11 @@
         <div id="lockBar" class="lockbar"></div>
         <div class="setup-wrap">
           <nav class="setup-nav" id="setupNav">
-            <div class="nav-group">Anyone can change</div>
+            <div class="nav-group">Anyone can use</div>
             <button data-spage="radio"><span class="nav-label">Radio</span><span class="nav-flag" data-flag="radio"></span></button>
             <button data-spage="voice"><span class="nav-label">Phone messages</span><span class="nav-flag" data-flag="voice"></span></button>
             <button data-spage="wsjtx"><span class="nav-label">WSJT-X</span><span class="nav-flag" data-flag="wsjtx"></span></button>
+            <button data-spage="print"><span class="nav-label">Print and QSL</span><span class="nav-flag" data-flag="print"></span></button>
             <div class="nav-group" id="navLockedHead">Needs the password</div>
             <button data-spage="event"><span class="nav-label">Event</span><span class="nav-flag" data-flag="event"></span></button>
             <button data-spage="station"><span class="nav-label">Station</span><span class="nav-flag" data-flag="station"></span></button>
@@ -295,6 +269,32 @@
             <p class="muted small">To share WSJT-X with another program such as GridTracker, set WSJT-X's UDP Server to a multicast group like 224.0.0.1 and put the same group here.</p>
             <p><span id="wState" class="muted"></span></p>
             <div id="wLog" class="small"></div>
+          </section>
+          <section class="spage hidden" data-page="print" id="page-print">
+            <h2 class="spage-title">Print and QSL</h2>
+            <h3>Which contacts <span class="muted small" id="pLog"></span></h3>
+            <div class="form-grid">
+              <label class="span2">Only these calls (blank for everyone)<input id="pCalls" placeholder="K1ABC W5XYZ" autocomplete="off" spellcheck="false"></label>
+              <label>From (UTC date)<input id="pFrom" type="date"></label>
+              <label>To (UTC date)<input id="pTo" type="date"></label>
+            </div>
+            <p id="pCount" class="print-count"></p>
+            <p id="pMissing" class="warnbox hidden"></p>
+            <h3>QSL card labels</h3>
+            <p class="muted">One label per station with date, UTC time, band, mode<span class="general-only">, the signal report you gave</span> and our call. Several contacts with the same station share a label.</p>
+            <div class="form-grid">
+              <label class="span2">Label sheet<select id="pSheet"></select></label>
+              <label>Closing<select id="pClosing"></select></label>
+              <label>Start at label<input id="pStart" type="number" min="1" value="1" title="On a sheet with some labels already used: count across, then down"></label>
+              <label>Move right (in)<input id="pNudgeX" type="number" min="-0.25" max="0.25" step="0.01" value="0"></label>
+              <label>Move down (in)<input id="pNudgeY" type="number" min="-0.25" max="0.25" step="0.01" value="0"></label>
+            </div>
+            <p><label class="inline"><input type="checkbox" id="pOutlines"> Draw label outlines, for a test on plain paper</label></p>
+            <p><button id="btnLabels" class="primary" data-print="labels">QSL labels…</button> <span id="pLabels" class="muted"></span></p>
+            <p class="muted small">Print the PDF at <b>Actual size</b> or 100%, not Fit to page. Print a test on plain paper first and hold it up against a label sheet; if it is off, use Move right and Move down (negative numbers go left and up).</p>
+            <h3>Lists</h3>
+            <p><button data-print="cards">QSL card list…</button> <span class="muted">Who to send cards to: one line per station, with boxes to tick for sent and received. Mailing addresses are not in the log.</span></p>
+            <p><button data-print="report">Contact report…</button> <span class="muted">Every contact in order, with all its details.</span></p>
           </section>
           <section class="spage hidden" data-page="event" data-locked>
             <h2 class="spage-title">Event <span class="scope">shared</span></h2>

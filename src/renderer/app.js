@@ -274,6 +274,7 @@ function showSetupPage(name) {
   $('setupLock').classList.toggle('hidden', !lockedPage);
   if (lockedPage) $('setupLock').querySelector('h3').textContent = `${page.querySelector('.spage-title').firstChild.textContent.trim()} is locked`;
   document.querySelectorAll('#setupNav [data-spage]').forEach((b) => b.classList.toggle('active', b.dataset.spage === S.setupPage));
+  if (S.state && S.setupPage === 'print') renderPrint().catch((err) => setStatus(err.message, 'bad'));
 }
 
 function renderSetup() {
@@ -296,7 +297,7 @@ function renderSetup() {
   $('lockBar').innerHTML = !auth.hasPassword
     ? '<b>⚠ No settings password.</b> <span>Anyone can change the event, the shared messages and the score. Set one before Field Day.</span> <button data-spage-go="password">Set a password</button>'
     : locked
-      ? '<b>🔒 Locked.</b> <span>Radio, phone messages and WSJT-X can be changed by anyone. The rest, and the bonus claims on the Score tab, need the settings password.</span>'
+      ? '<b>🔒 Locked.</b> <span>Anyone can change radio, phone messages and WSJT-X, and print. The rest, and the bonus claims on the Score tab, need the settings password.</span>'
       : `<b>🔓 Unlocked</b> <span>on this station. Locks again ${mins} min after the last change.</span> <button id="btnLockBar">Lock now</button>`;
   document.querySelectorAll('#setupNav [data-spage]').forEach((b) => b.classList.toggle('locked', locked && Boolean(document.querySelector(`.spage[data-page="${b.dataset.spage}"][data-locked]`))));
   $('navLockedHead').textContent = locked ? '🔒 Needs the password' : auth.hasPassword ? '🔓 Needs the password' : 'Event and shared';
@@ -995,7 +996,7 @@ function renderUpdate() {
   $('uState').textContent = `This station runs ${u.current}. ` + (dl || (a ? `${a.version} is available.` : u.lastChecked ? `Up to date as of ${new Date(u.lastChecked).toLocaleTimeString()}.` : u.checks ? 'Not checked yet (needs internet).' : 'Checks are off.'));
 }
 
-// ---- print tab ------------------------------------------------------------
+// ---- print page (Setup) ------------------------------------------------------------
 const PRINT_KEEP = ['pSheet', 'pClosing', 'pNudgeX', 'pNudgeY']; // depend on the labels and printer, so remembered
 
 function printOptions() {
@@ -1007,7 +1008,7 @@ function printOptions() {
 }
 
 async function renderPrint() {
-  if ($('tab-print').classList.contains('hidden')) return;
+  if (!$('page-print').offsetParent) return; // not on screen
   const seq = S.printSeq = (S.printSeq || 0) + 1;
   const n = await call(api.countPrint(printOptions()));
   if (seq !== S.printSeq) return; // a newer count is on its way
@@ -1028,11 +1029,11 @@ function wirePrint() {
     if (kept !== null) $(id).value = kept;
     if ($(id).tagName === 'SELECT' && !$(id).value) $(id).selectedIndex = 0;
   }
-  $('tab-print').addEventListener('input', (e) => {
+  $('page-print').addEventListener('input', (e) => {
     if (PRINT_KEEP.includes(e.target.id)) localStorage.setItem(`print.${e.target.id}`, e.target.value);
     update();
   });
-  $('tab-print').addEventListener('click', async (e) => {
+  $('page-print').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-print]');
     if (!b) return;
     b.disabled = true;
@@ -1054,7 +1055,6 @@ function renderAll(flash) {
   renderScore();
   renderSetup();
   renderMap();
-  renderPrint().catch((err) => setStatus(err.message, 'bad'));
   renderBandPlan();
   renderNetwork();
   renderRate();
@@ -1310,8 +1310,7 @@ function wire() {
     if (!b) return;
     document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('active', x === b));
     document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('hidden', t.id !== `tab-${b.dataset.tab}`));
-    if (b.dataset.tab === 'setup') renderRigSetup();
-    if (b.dataset.tab === 'print') renderPrint().catch((err) => setStatus(err.message, 'bad'));
+    if (b.dataset.tab === 'setup') { renderRigSetup(); showSetupPage(S.setupPage); }
     if (b.dataset.tab === 'map') initMap().catch((err) => setStatus(`Map failed: ${err.message}`, 'bad'));
   });
   $('neededOnly').addEventListener('change', () => renderSections());

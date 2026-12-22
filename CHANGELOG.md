@@ -10,7 +10,7 @@ bump `version` in package.json to match, and run the release workflow.
 
 ## Unreleased
 
-- New Print tab for special events, the General log and the contests. It works with no internet and makes PDFs to print:
+- New Print and QSL page in Setup, for special events, the General log and the contests. Anyone can use it, no settings password needed. It works with no internet and makes PDFs to print:
   - **QSL labels** to stick on cards, on Avery 5160, 5161, 5162 or 5163 sheets (or any brand that matches them). Each station gets a label with the date, UTC time, band, mode, signal report and our call. Several contacts with one station share a label, and you can start partway down a used sheet.
   - **QSL card list**: who to send cards to, one line per station, with boxes to tick for sent and received. Mailing addresses are not in the log.
   - **Contact report**: every contact in order with its details.
