@@ -11,102 +11,27 @@
 // For CW, BK-IN must be semi or full or the radio won't transmit the text;
 // ensureBreakIn() turns it on before keying.
 
-const { EventEmitter } = require('node:events');
 const civ = require('./civ');
+const { SerialRig, listPorts } = require('./serial-rig');
 
 const CONTROLLER = 0xe0;
 
-function openSerial({ path, baudRate }) {
-  // Loaded lazily: the native module is only needed when a radio is used.
-  const { SerialPort } = require('serialport');
-  return new Promise((resolve, reject) => {
-    const port = new SerialPort({ path, baudRate, autoOpen: false });
-    port.open((err) => (err ? reject(err) : resolve(port)));
-  });
-}
-
-async function listPorts() {
-  try {
-    const { SerialPort } = require('serialport');
-    return (await SerialPort.list()).map((p) => ({ path: p.path, label: [p.path, p.manufacturer, p.friendlyName].filter(Boolean).join(' · ') }));
-  } catch {
-    return [];
-  }
-}
-
-class IcomRig extends EventEmitter {
-  constructor({ path, baudRate = 19200, address = 0x94, pollMs = 700, openPort = openSerial, timeoutMs = 400, breakIn = 'semi' }) {
-    super();
-    // With break-in off the IC-7300 only plays the CW as sidetone and doesn't
-    // transmit, so before keying the logger turns it on: 'semi', 'full' or 'leave'.
-    this.breakIn = breakIn;
-    this.path = path;
-    this.baudRate = baudRate;
+class IcomRig extends SerialRig {
+  constructor({ baudRate = 19200, address = 0x94, ...options }) {
+    super({ baudRate, ...options });
     this.address = address;
-    this.pollMs = pollMs;
-    this.openPort = openPort;
-    this.timeoutMs = timeoutMs;
     this.parser = new civ.FrameParser();
-    this.queue = [];
-    this.waiting = null;
-    this.port = null;
-    this.state = { connected: false, freqHz: null, mode: null, error: null, sendingUntil: 0, sendQueue: [] };
+    this._set({ model: 'IC-7300', voiceCount: 8 });
   }
 
   async open() {
-    try {
-      this.port = await this.openPort({ path: this.path, baudRate: this.baudRate });
-    } catch (err) {
-      this._set({ connected: false, error: `Can't open ${this.path}: ${err.message}` });
-      throw err;
-    }
-    this.port.on('data', (d) => this._onData(d));
-    this.port.on('error', (err) => this._set({ error: err.message }));
-    this.port.on('close', () => this._set({ connected: false, error: this.closing ? null : 'Radio disconnected' }));
+    await this._openPort({ baudRate: this.baudRate });
     this._set({ connected: true, error: null });
-    this.pollTimer = setInterval(() => this.poll(), this.pollMs);
-    this.poll();
+    this._startPolling();
   }
 
-  async close() {
-    this.closing = true;
-    clearInterval(this.pollTimer);
-    for (const q of this.queue) q.resolve(null);
-    this.queue = [];
-    // Never leave the radio keyed: wait (a second at most) for it to stop transmitting.
-    if (this.port && this.state.connected && this.transmitting) await this.ptt(false);
-    if (this.port) await new Promise((r) => this.port.close(() => r()));
-    this.port = null;
-    this._set({ connected: false });
-  }
-
-  _set(patch) {
-    this.state = { ...this.state, ...patch };
-    this.emit('state', this.state);
-  }
-
-  // ---- command queue: one command at a time, each waits for its reply ----
   _command(cmd, sub = null, data = []) {
-    return new Promise((resolve) => {
-      this.queue.push({ bytes: civ.frame(this.address, CONTROLLER, cmd, sub, data), cmd, resolve });
-      this._next();
-    });
-  }
-
-  _next() {
-    if (this.waiting || !this.queue.length || !this.port) return;
-    this.waiting = this.queue.shift();
-    this.waiting.timer = setTimeout(() => this._finish(null), this.timeoutMs);
-    this.port.write(this.waiting.bytes);
-  }
-
-  _finish(result) {
-    const w = this.waiting;
-    if (!w) return;
-    clearTimeout(w.timer);
-    this.waiting = null;
-    w.resolve(result);
-    this._next();
+    return this._request({ bytes: civ.frame(this.address, CONTROLLER, cmd, sub, data), cmd });
   }
 
   _onData(chunk) {
@@ -160,21 +85,14 @@ class IcomRig extends EventEmitter {
       const r = await this._command(civ.CMD.SEND_CW, null, [...Buffer.from(c, 'ascii')]);
       if (!r || !r.ok) ok = false;
     }
-    // The radio queues text sent while it is still keying, so this starts when the last ends.
-    const now = Date.now();
-    const sentText = chunks.join(' ');
-    const wpm = this.wpm || 25;
-    const start = Math.max(now, this.state.sendingUntil || 0);
-    const end = start + civ.cwDurationMs(sentText, wpm);
-    const sendQueue = [...(this.state.sendQueue || []).filter((e) => e.end > now), { kind: 'cw', text: sentText, wpm, start, end }];
-    this._set({ sendingUntil: ok ? end : this.state.sendingUntil, sendQueue: ok ? sendQueue : this.state.sendQueue });
+    if (ok) this._addSentCw(chunks.join(' '));
     return ok;
   }
 
   async stopCw() {
     this._set({ sendingUntil: 0, sendQueue: [] });
     // Drop anything still queued to send.
-    this.queue = this.queue.filter((q) => { if (q.cmd === civ.CMD.SEND_CW) { q.resolve(null); return false; } return true; });
+    this._dropQueued((q) => q.cmd === civ.CMD.SEND_CW);
     return this._command(civ.CMD.SEND_CW, null, [0xff]);
   }
 
@@ -195,12 +113,6 @@ class IcomRig extends EventEmitter {
     const r = await this._command(civ.CMD.PTT, 0x00, [on ? 0x01 : 0x00]);
     this.transmitting = Boolean(on && r && r.ok);
     return Boolean(r && r.ok);
-  }
-
-  async stopAll() {
-    await this.stopCw();
-    await this.playVoice(0);
-    if (this.transmitting) await this.ptt(false);
   }
 }
 

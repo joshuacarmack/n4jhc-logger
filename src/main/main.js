@@ -24,7 +24,9 @@ const { normalizeCall, looksLikeCall } = require('../core/callsign');
 const crypto = require('node:crypto');
 const { SyncNode, keyId } = require('../net/sync-node');
 const { Uploader } = require('../net/uploader');
-const { IcomRig, listPorts } = require('../rig/icom');
+const { IcomRig } = require('../rig/icom');
+const { KenwoodRig } = require('../rig/kenwood');
+const { listPorts } = require('../rig/serial-rig');
 const { DEFAULT_MACROS, GENERAL_MACROS, POTA_MACROS, fillMacro } = require('../rig/macros');
 const { Synthesizer, spokenText } = require('../rig/speech');
 const { NeuralVoices } = require('../rig/neural-voices');
@@ -113,8 +115,9 @@ function network() {
   return { eventKey: '', manualPeers: [], adminEnabled: true, ...store.getMeta('network', {}) };
 }
 
+// `make` is 'icom' or 'kenwood'; `baud` can be 'auto' on a Kenwood.
 function rigConfig() {
-  return { enabled: false, port: '', baud: 19200, address: '94', wpm: 25, follow: true, breakIn: 'semi', ...store.getMeta('rig', {}) };
+  return { enabled: false, make: 'icom', port: '', baud: 19200, address: '94', wpm: 25, follow: true, breakIn: 'semi', ...store.getMeta('rig', {}) };
 }
 
 // WSJT-X/JTDX over UDP. Each station's own; no settings password needed.
@@ -125,7 +128,7 @@ function wsjtxConfig() {
 // Phone messages from the computer's text to speech (this station's own):
 //   source  'memory' plays the radio's voice memories T1-T8, 'tts' speaks the message text
 //   output  the sound device wired to the radio (IC-7300: "USB Audio CODEC"), by id and label
-//   ptt     'civ' keys the radio over CI-V while it plays; 'vox' leaves keying to the radio's VOX
+//   ptt     'civ' keys the radio by command (CI-V, or TX on a Kenwood) while it plays; 'vox' leaves keying to the radio's VOX
 function voiceConfig() {
   return { source: 'memory', voice: '', rate: 0, volume: 100, outputId: '', outputLabel: '', ptt: 'civ', leadMs: 250, phonetic: true, sectionNames: true, ...store.getMeta('voice', {}) };
 }
@@ -560,7 +563,7 @@ function localStatus() {
     sync: sync ? sync.adminStats() : null,
     upload: uploader ? { ...uploader.status, host: dashHost, configured: Boolean(dash.url && dash.secret) } : null,
     operators: { ...stats.operatorStats, onAir: stats.onAir },
-    rig: (() => { const r = rigView(); return { enabled: r.enabled, connected: r.connected, port: r.port, freqKhz: r.freqKhz, mode: r.mode, error: r.error, wpm: r.wpm }; })(),
+    rig: (() => { const r = rigView(); return { enabled: r.enabled, model: r.model, connected: r.connected, port: r.port, freqKhz: r.freqKhz, mode: r.mode, error: r.error, wpm: r.wpm }; })(),
     backup: store.getMeta('last_backup', null),
     warnings: net.warnings,
     keyId: net.keyId,
@@ -687,7 +690,8 @@ function networkState({ full = authStatus().unlocked } = {}) {
 function rigView() {
   const cfg = rigConfig();
   return {
-    enabled: cfg.enabled, port: cfg.port, baud: cfg.baud, address: cfg.address, wpm: cfg.wpm, follow: cfg.follow, breakIn: cfg.breakIn,
+    enabled: cfg.enabled, make: cfg.make, port: cfg.port, baud: cfg.baud, address: cfg.address, wpm: cfg.wpm, follow: cfg.follow, breakIn: cfg.breakIn,
+    model: rigState.model || (cfg.make === 'kenwood' ? 'Kenwood' : 'IC-7300'), voiceCount: rigState.voiceCount || 8,
     connected: rigState.connected, freqKhz: rigState.freqHz ? rigState.freqHz / 1000 : null, mode: rigState.mode,
     error: rigState.error, sending: rigState.sendingUntil > Date.now() || Boolean(speech && speech.show),
     // What the radio is keying, with each character's end time so the UI can follow along.
@@ -727,15 +731,20 @@ async function connectRig() {
   if (shuttingDown) return;
   const cfg = rigConfig();
   if (!cfg.enabled || !cfg.port) { rigState = { connected: false, freqHz: null, mode: null, error: null, sendingUntil: 0 }; sendRigState(); return; }
-  const opts = { path: cfg.port, baudRate: Number(cfg.baud) || 19200, address: parseInt(cfg.address, 16) || 0x94, breakIn: cfg.breakIn || 'semi' };
+  const kenwood = cfg.make === 'kenwood';
+  const opts = { path: cfg.port, breakIn: cfg.breakIn || 'semi' };
+  if (kenwood) opts.baudRate = Number(cfg.baud) || 'auto';
+  else Object.assign(opts, { baudRate: Number(cfg.baud) || 19200, address: parseInt(cfg.address, 16) || 0x94 });
   if (cfg.port === 'FAKE' && process.env.N4JHC_FAKE_RIG) {
-    // Development and tests only: a pretend IC-7300 (test/ is not in installers).
+    // Development and tests only: a pretend IC-7300 or TS-590SG (test/ is not in installers).
     const { FakeIc7300 } = require('../../test/fake-ic7300');
-    fakeRadio = fakeRadio || new FakeIc7300();
+    const { FakeKenwood } = require('../../test/fake-kenwood');
+    const Fake = kenwood ? FakeKenwood : FakeIc7300;
+    if (!(fakeRadio instanceof Fake)) fakeRadio = new Fake();
     global.fakeRadio = fakeRadio;
-    opts.openPort = async () => fakeRadio.port();
+    opts.openPort = async (o) => fakeRadio.port(o);
   }
-  const r = new IcomRig(opts);
+  const r = kenwood ? new KenwoodRig(opts) : new IcomRig(opts);
   r.on('state', (st) => { if (rig === r) onRigState(st); });
   rig = r;
   try {
@@ -840,6 +849,8 @@ async function runMacro(n, call) {
     return { sent: text, kind: 'say' };
   }
   if (group === 'PH') {
+    const { model, voiceCount } = rigView();
+    if (n > voiceCount) throw new Error(`The ${model} has ${voiceCount} voice memories. Use synthesized voice for F${n} (Setup › Phone messages)`);
     const ok = await rig.playVoice(n);
     if (!ok) throw new Error(`The radio refused voice memory T${n}`);
     return { sent: `T${n}`, kind: 'voice' };
@@ -973,10 +984,14 @@ function registerIpc() {
     changed();
     return networkState();
   });
-  handle('rig:ports', async () => { const ports = await listPorts(); if (process.env.N4JHC_FAKE_RIG) ports.push({ path: 'FAKE', label: 'FAKE · pretend IC-7300' }); return ports; });
+  handle('rig:ports', async () => { const ports = await listPorts(); if (process.env.N4JHC_FAKE_RIG) ports.push({ path: 'FAKE', label: 'FAKE · pretend radio' }); return ports; });
   // Each station's own radio: operators set it up without the settings password.
   handle('settings:rig', async (patch) => {
     const next = { ...rigConfig() };
+    if (patch.make !== undefined && patch.make !== next.make) {
+      next.make = patch.make === 'kenwood' ? 'kenwood' : 'icom';
+      next.baud = next.make === 'kenwood' ? 'auto' : 19200;
+    }
     for (const k of ['enabled', 'port', 'baud', 'address', 'wpm', 'follow', 'breakIn']) if (patch[k] !== undefined) next[k] = patch[k];
     store.setMeta('rig', next);
     if (patch.wpm !== undefined && rig && rigState.connected && Object.keys(patch).length === 1) await rig.setWpm(next.wpm);
