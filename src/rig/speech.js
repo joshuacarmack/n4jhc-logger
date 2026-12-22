@@ -64,10 +64,12 @@ function spokenText(text, ctx, opts = {}) {
     MYCALL: () => spellCall(ctx.myCall, phonetic),
     MYCLASS: () => spellClass(ctx.myClass, phonetic),
     MYSECT: () => spellSection(ctx.mySection, { phonetic, sayNames }),
+    // "US-2169" -> "Uniform Sierra, Two One Six Nine".
+    MYPARK: () => String(ctx.myPark || '').split(/\s+/).filter(Boolean).map((p) => p.split('-').map((s) => spellCall(s, phonetic)).join(', ')).join(', and '),
     CALL: () => spellCall(ctx.call, phonetic),
     OP: () => spellCall(ctx.operator, phonetic),
   };
-  return String(text || '').replace(/\{(MYCALL|MYCLASS|MYSECT|CALL|OP)\}/gi, (_, k) => words[k.toUpperCase()]())
+  return String(text || '').replace(/\{(MYCALL|MYCLASS|MYSECT|MYPARK|CALL|OP)\}/gi, (_, k) => words[k.toUpperCase()]())
     .replace(/\s+/g, ' ').replace(/\s+([,.?!])/g, '$1').replace(/^[,.\s]+/, '').trim();
 }
 

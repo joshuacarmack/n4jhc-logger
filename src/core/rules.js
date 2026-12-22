@@ -1,5 +1,7 @@
 'use strict';
 
+const { isPota } = require('./parks');
+
 // ARRL Field Day rules, one entry per year. Source: https://www.arrl.org/field-day-rules
 // (2026 rules, revised 2026-03-01, unchanged from 2025). A new year is a new entry here.
 const FIELD_DAY = {
@@ -112,9 +114,10 @@ function isGeneral(ev) {
   return Boolean(ev) && ev.contest === 'GENERAL';
 }
 
-// The everyday log is nobody else's business; special events have a public board.
+// The everyday log and park activations are nobody else's business; special events
+// have a public board.
 function isPublic(ev) {
-  return eventIdFor(ev) !== GENERAL_ID;
+  return eventIdFor(ev) !== GENERAL_ID && !isPota(ev);
 }
 
 // Is this QSO event id (qsos.event) a general or special event log?

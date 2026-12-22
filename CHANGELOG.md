@@ -8,6 +8,17 @@ To release: add your changes under **Unreleased** as you go. When releasing,
 rename that heading to the new version and date (`## 0.1.4 - 2026-12-21`),
 bump `version` in package.json to match, and run the release workflow.
 
+## Unreleased
+
+- Parks on the Air: a log for activating a park. Start one in Setup › Event › New Parks on the Air log with the park number, callsign and state.
+  - The top bar counts toward the 10 contacts you need in a UTC day, and the Totals tab shows every day at the park.
+  - **Their park** in the entry line is for park-to-park contacts. The number alone is enough for a US park (2169 becomes US-2169), and you can type several.
+  - It tells you when you already worked someone today on the same band and mode, because POTA counts that once.
+  - **POTA upload file** on the Totals tab makes the file for pota.app, or one file per park if you are in several at once.
+  - F1 calls CQ POTA and F8 sends your park number. These messages are separate from the Field Day and special event ones.
+  - It is not sent to the public dashboard. Update every station before using it.
+- Fixed: for a special event, the Ready check said the public dashboard was not used, even when it was set up.
+
 ## 0.1.12 - 2026-12-21
 
 - New Visitor screen for a TV or spare laptop: a full-screen board with the map filling in, contacts, score, the last hour, the latest contacts and who is on the air, in plain words for guests. It works with no internet. Open it with the **Visitor screen** button on the Sections or Map tab (States tab for special events). If a second screen is connected it goes there; Esc closes it.

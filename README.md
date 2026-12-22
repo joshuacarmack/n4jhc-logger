@@ -43,6 +43,18 @@ Setup › Event › **New special event** takes a name and the callsign used on 
 - Setup › Print and QSL makes QSL labels, a list of who to send cards to, and a contact report as PDFs. The label sheets are US Letter; print them at Actual size, with a test on plain paper first.
 - Every station must run a version with this feature. An older one treats the event as Field Day; contacts it received by sync are complete once it is updated.
 
+## Parks on the Air
+
+Setup › Event › **New Parks on the Air log** takes our park number, the callsign on the air and the state, and starts a log that works like a special event log, plus:
+
+- **Their park** in the entry line for park-to-park. `2169`, `us2169` and the old `K-2169` all become US-2169; separate several parks with spaces.
+- A count toward the 10 contacts needed in one UTC day. A station counts once per day, band, mode and park; repeats stay in the log, crossed out.
+- **POTA upload file** on the Totals tab: one ADIF file for each of our parks, named like `W4TRC@US-2169-20270410.adi`, with a line for each of their parks. Upload it under My Log Uploads at pota.app. A club log has to go up from the club's own POTA account, with an operator on every contact.
+- It never goes to the public dashboard.
+- Park numbers are checked for their form only. The logger has no list of parks, so it can't tell you a number is the wrong park.
+
+Rules checked on 2026-12-22: [POTA rules](https://docs.pota.app/docs/rules.html), [ADIF for POTA](https://docs.pota.app/docs/activator_reference/ADIF_for_POTA_reference.html), [park to park](https://docs.pota.app/docs/activator_reference/park_2_park.html).
+
 ## Installing
 
 Download the installers from the repository's **Releases** page. The app checks GitHub quietly (at start and every 6 hours, only when the internet works) and shows a one-line notice when a newer version is out; On an installed Windows copy it also downloads the new version in the background and installs it only when you click **Restart and install** or close the logger (Setup › Updates can turn that off), never while operating. Mac and the portable exe can't update themselves, so they show the notice and a Download button. Turn the check off in Setup › Updates. To publish a new one: in [CHANGELOG.md](CHANGELOG.md) rename **Unreleased** to the new version and date, bump `version` in package.json to match, then Actions › Build installers › Run workflow with **Publish a GitHub Release** ticked (or push a `v<version>` tag). Windows and Mac build side by side without waiting for each other: the release goes live as soon as the Windows files are up, and the Mac files are added when the Mac build finishes. A plain run only builds test installers, kept for 30 days under the run's Artifacts.

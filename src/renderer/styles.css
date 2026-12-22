@@ -395,11 +395,24 @@ table.peers th, table.bandplan th { font-size: 11px; font-weight: 800; text-tran
 .chip { border-width: var(--border-w); border-color: var(--line-soft); font-weight: 600; }
 
 /* General and special event logging: its own exchange fields and States tab */
-body.general .contest-only, body:not(.general) .general-only { display: none !important; }
+body.general .contest-only, body:not(.general) .general-only, body:not(.pota) .pota-only { display: none !important; }
 .entry-row .f-rst input { width: 78px; }
 .entry-row .f-name input { width: 170px; }
 .entry-row .f-qth input { width: 200px; }
 .entry-row .f-state input { width: 130px; }
+.entry-row .f-park input { width: 140px; }
+/* A park log leaves out the city, so the entry line stays on one row. */
+body.pota .entry-row .f-qth { display: none; }
+body.pota .entry-row .f-name input { width: 130px; }
+body.pota .entry-row .f-state input { width: 100px; }
+body.pota .entry-row .f-notes input { min-width: 90px; }
+@media (max-width: 1420px) { body.pota .entry-row .f-call input { width: 160px; } body.pota .entry-row .f-name input { width: 100px; } }
+.park-no { white-space: nowrap; }
+/* Parks on the Air: progress toward the ten contacts, and one line per UTC day */
+.pota-goal { font-size: 18px; font-weight: 700; }
+.pota-goal.done { color: var(--good); }
+#potaDays th { text-align: left; }
+#potaDays th, #potaDays td { padding-right: 18px; }
 .entry-row .f-notes { flex: 1; }
 .entry-row .f-notes input { width: 100%; min-width: 180px; }
 .entry-row .f-name input, .entry-row .f-qth input, .entry-row .f-notes input { text-transform: none; font-family: inherit; font-size: 19px; }

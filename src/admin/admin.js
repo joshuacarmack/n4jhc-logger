@@ -305,7 +305,7 @@ function renderContacts(c) {
   $('contacts').innerHTML = `<thead><tr><th>Time (UTC)</th><th>Call</th>${general ? '<th>Name</th><th>QTH</th><th>State</th><th>Reports</th>' : '<th>Class</th><th>Section</th>'}<th>Band</th><th>Mode</th><th class="num">kHz</th><th>Operator</th><th>Station</th></tr></thead><tbody>${c.rows.map((q) => `
     <tr class="${q.dupe ? 'dupe' : ''}"><td class="mono"><span class="muted">${esc(utcDay(q.ts_epoch))}</span> ${esc(utcTime(q.ts_epoch))}</td>
     <td class="mono"><span class="name">${esc(q.call)}</span>${q.dupe ? ' <span class="badge dupe">DUPE</span>' : ''}</td>
-    ${general ? `<td>${esc(q.name)}</td><td>${esc(q.qth)}</td><td class="mono">${esc(q.state)}</td><td class="mono">${esc([q.rst_sent, q.rst_rcvd].filter(Boolean).join(' / '))}</td>` : `<td class="mono">${esc(q.class)}</td><td class="mono">${esc(q.section)}</td>`}<td class="mono">${esc(q.band)}</td><td class="mono">${esc(q.mode)}</td>
+    ${general ? `<td>${esc(q.name)}</td><td>${esc([q.qth, String(q.their_parks || '').replace(/,/g, ' ')].filter(Boolean).join(' · '))}</td><td class="mono">${esc(q.state)}</td><td class="mono">${esc([q.rst_sent, q.rst_rcvd].filter(Boolean).join(' / '))}</td>` : `<td class="mono">${esc(q.class)}</td><td class="mono">${esc(q.section)}</td>`}<td class="mono">${esc(q.band)}</td><td class="mono">${esc(q.mode)}</td>
     <td class="num">${q.freq_khz == null ? '' : esc(Number(q.freq_khz).toFixed(1))}</td>
     <td class="mono">${esc(q.operator)}</td><td>${esc(q.station_name)}${q.role && q.role !== 'main' ? `<span class="badge">${esc(q.role.toUpperCase())}</span>` : ''}</td></tr>`).join('')
     || `<tr><td colspan="${general ? 11 : 9}" class="muted">${c.total ? 'No contacts match.' : 'No contacts yet.'}</td></tr>`}</tbody>`;

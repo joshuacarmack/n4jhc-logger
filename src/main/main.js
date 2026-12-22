@@ -12,10 +12,11 @@ const { buildVisitor } = require('../core/visitor');
 const { findDupes } = require('../core/scoring');
 const { LogStore, ValidationError } = require('../core/log-store');
 const { buildStats } = require('../core/stats');
-const { toAdif } = require('../core/adif');
+const { toAdif, toPotaFiles } = require('../core/adif');
+const { CONTACTS_NEEDED, isPota, parseParks, potaStats } = require('../core/parks');
 const { toCabrillo } = require('../core/cabrillo');
 const { rulesFor, DEFAULT_YEAR, EVENT_CHOICES, GENERAL_ID, isGeneral, isPublic, specialEventId, eventIdFor } = require('../core/rules');
-const { STATE_GROUPS } = require('../core/states');
+const { STATE_GROUPS, isState, normalizeState } = require('../core/states');
 const { MODES, bandsFor } = require('../core/bands');
 const { DIVISIONS, SHAPE_SECTIONS, suggestSections } = require('../core/sections');
 const { BAND_PLAN, COMMON, LICENSE_NAMES, checkFrequency } = require('../core/bandplan');
@@ -24,7 +25,7 @@ const crypto = require('node:crypto');
 const { SyncNode, keyId } = require('../net/sync-node');
 const { Uploader } = require('../net/uploader');
 const { IcomRig, listPorts } = require('../rig/icom');
-const { DEFAULT_MACROS, GENERAL_MACROS, fillMacro } = require('../rig/macros');
+const { DEFAULT_MACROS, GENERAL_MACROS, POTA_MACROS, fillMacro } = require('../rig/macros');
 const { Synthesizer, spokenText } = require('../rig/speech');
 const { NeuralVoices } = require('../rig/neural-voices');
 const { loggerMode, cwTimeline } = require('../rig/civ');
@@ -92,7 +93,7 @@ function event() {
   const ev = storedEvent();
   if (!isGeneral(ev)) return ev;
   const sp = specialEvent(eventIdFor(ev));
-  return { ...ev, name: sp.name || rulesFor(ev).name, call: sp.call || ev.call, section: sp.section || ev.section, class: '', gotaCall: '' };
+  return { ...ev, name: sp.name || rulesFor(ev).name, call: sp.call || ev.call, section: sp.section || ev.section, type: sp.type || '', parks: sp.parks || [], class: '', gotaCall: '' };
 }
 
 // What Setup offers: the contests, the everyday log, then special events, newest first.
@@ -137,11 +138,13 @@ function voiceView() {
 }
 
 function defaultMacros() {
-  return isGeneral(storedEvent()) ? GENERAL_MACROS : DEFAULT_MACROS;
+  const ev = event();
+  return isPota(ev) ? POTA_MACROS : isGeneral(ev) ? GENERAL_MACROS : DEFAULT_MACROS;
 }
 
 function macrosKey() {
-  return isGeneral(storedEvent()) ? 'macros_general' : 'macros';
+  const ev = event();
+  return isPota(ev) ? 'macros_pota' : isGeneral(ev) ? 'macros_general' : 'macros';
 }
 
 function macros() {
@@ -191,6 +194,19 @@ function cleanEventCall(text) {
   return call;
 }
 
+function cleanParks(text) {
+  const parks = parseParks(text);
+  if (!parks.length) throw new Error('Enter the park number, like US-2169');
+  return parks;
+}
+
+// The state or province our park is in. May be empty: pota.app then asks for it.
+function cleanState(text) {
+  const s = normalizeState(text);
+  if (s && !isState(s)) throw new Error('The state should be a US state or Canadian province, like TN. Leave it empty anywhere else.');
+  return s;
+}
+
 // "field-day" or "race-day-2027", for export file names.
 function fileSlug(ev) {
   return isGeneral(ev) ? ev.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'log' : 'field-day';
@@ -229,7 +245,7 @@ function backupDir() {
 function eventContext() {
   const ev = event();
   const rules = rulesFor(ev);
-  return { id: eventIdFor(ev), general: isGeneral(ev), classLetters: rules.classLetters, classHelp: rules.classHelp, extraSections: rules.extraSections };
+  return { id: eventIdFor(ev), general: isGeneral(ev), parks: isPota(ev) ? ev.parks : null, classLetters: rules.classLetters, classHelp: rules.classHelp, extraSections: rules.extraSections };
 }
 
 // ---- update notices ----------------------------------------------------
@@ -349,7 +365,7 @@ function staticData() {
   const bonuses = rules.scoring === 'objectives'
     ? rules.objectives.map((o) => ({ id: o.id, label: o.label, points: o.om, om: o.om, derived: Boolean(o.derived), classes: rules.classLetters }))
     : rules.bonuses;
-  return { eventId: eventIdFor(ev), contest: rules.contest, contestName: rules.name, scoring: rules.scoring, classHelp: rules.classHelp, categories: rules.categories || null, bannedModes: rules.bannedModes, pointsByModeGroup: rules.pointsByModeGroup, gotaBonusPerQso: rules.gotaBonusPerQso, general: isGeneral(ev), stateGroups: STATE_GROUPS, bands: bandsFor(isGeneral(ev)), modes: MODES, divisions: DIVISIONS, shapeSections: SHAPE_SECTIONS, power: rules.power, bonuses, bandPlan: BAND_PLAN, common: COMMON, licenseNames: LICENSE_NAMES, defaultMacros: defaultMacros(), labelSheets: LABEL_SHEETS.map((s) => ({ id: s.id, name: s.name })), labelClosings: CLOSINGS };
+  return { eventId: eventIdFor(ev), contest: rules.contest, contestName: rules.name, scoring: rules.scoring, classHelp: rules.classHelp, categories: rules.categories || null, bannedModes: rules.bannedModes, pointsByModeGroup: rules.pointsByModeGroup, gotaBonusPerQso: rules.gotaBonusPerQso, general: isGeneral(ev), pota: isPota(ev), stateGroups: STATE_GROUPS, bands: bandsFor(isGeneral(ev)), modes: MODES, divisions: DIVISIONS, shapeSections: SHAPE_SECTIONS, power: rules.power, bonuses, bandPlan: BAND_PLAN, common: COMMON, licenseNames: LICENSE_NAMES, defaultMacros: defaultMacros(), labelSheets: LABEL_SHEETS.map((s) => ({ id: s.id, name: s.name })), labelClosings: CLOSINGS };
 }
 
 // Wrap a handler so validation errors reach the UI as data, not exceptions.
@@ -502,7 +518,7 @@ function localStatus() {
     clock: now,
     vector: store.syncVector(),
     station: { name: st.name, role: st.role, operator: st.operator, band: st.band, mode: st.mode },
-    event: { call: ev.call, class: ev.class, section: ev.section, contest: ev.contest, year: ev.year, id: eventIdFor(ev), name: isGeneral(ev) ? ev.name : '' },
+    event: { call: ev.call, class: ev.class, section: ev.section, contest: ev.contest, year: ev.year, id: eventIdFor(ev), name: isGeneral(ev) ? ev.name : '', type: ev.type || '' },
     app: {
       version: app.getVersion(), electron: process.versions.electron, node: process.versions.node, chrome: process.versions.chrome,
       platform: process.platform, arch: process.arch, osRelease: os.release(), osVersion: typeof os.version === 'function' ? os.version() : '',
@@ -781,7 +797,7 @@ async function applyWsjtx() {
 function macroContext(call) {
   const ev = event();
   const st = station();
-  return { myCall: st.role === 'gota' && ev.gotaCall ? ev.gotaCall : ev.call, myClass: ev.class, mySection: ev.section, call: call ?? entryCall, operator: st.operator };
+  return { myCall: st.role === 'gota' && ev.gotaCall ? ev.gotaCall : ev.call, myClass: ev.class, mySection: ev.section, myPark: (ev.parks || []).join(' '), call: call ?? entryCall, operator: st.operator };
 }
 
 // F1-F8: CW text in CW, the radio's voice memory in phone.
@@ -1087,6 +1103,17 @@ function registerIpc() {
     changed();
     return event();
   });
+  // Start a Parks on the Air log: a special event that knows our park numbers.
+  handle('event:createPota', ({ call, parks, state: ourState } = {}) => {
+    requireUnlocked();
+    const ours = cleanParks(parks);
+    const rec = { type: 'pota', name: `POTA ${ours.join(' ')} ${new Date().toISOString().slice(0, 10)}`.slice(0, 60), call: cleanEventCall(call), section: cleanState(ourState), parks: ours, created: Date.now() };
+    const id = specialEventId(`POTA ${ours[0]}`, crypto.randomBytes(3).toString('hex'));
+    store.setShared(`special:${id}`, rec);
+    store.setShared('event', { ...storedEvent(), contest: 'GENERAL', special: id });
+    changed();
+    return event();
+  });
   handle('settings:event', (patch) => {
     requireUnlocked();
     const cur = storedEvent();
@@ -1101,7 +1128,8 @@ function registerIpc() {
       const next = { ...specialEvent(eventIdFor(cur)) };
       if (patch.name !== undefined) next.name = cleanEventName(patch.name);
       if (patch.call !== undefined) next.call = cleanEventCall(patch.call);
-      if (patch.section !== undefined) next.section = String(patch.section).trim().toUpperCase().slice(0, 10);
+      if (patch.section !== undefined) next.section = next.type === 'pota' ? cleanState(patch.section) : String(patch.section).trim().toUpperCase().slice(0, 10);
+      if (patch.parks !== undefined && next.type === 'pota') next.parks = cleanParks(patch.parks);
       store.setShared(`special:${eventIdFor(cur)}`, next);
       changed();
       return event();
@@ -1283,6 +1311,35 @@ function registerIpc() {
     if (r.canceled || !r.filePath) return null;
     writeAtomic(r.filePath, toAdif(store.allQsos(), ev, { version: app.getVersion() }));
     return r.filePath;
+  });
+  // One file per park we are in. With several, the operator picks a folder; an
+  // earlier file there is never written over.
+  handle('export:pota', async () => {
+    const ev = event();
+    if (!isPota(ev)) throw new Error('This is not a Parks on the Air log');
+    const qsos = store.allQsos();
+    const files = toPotaFiles(qsos, ev, { version: app.getVersion() });
+    if (!files.length) throw new Error('No contacts to export yet');
+    const saved = [];
+    if (files.length === 1) {
+      const r = await dialog.showSaveDialog(win, { defaultPath: files[0].name, filters: [{ name: 'ADIF', extensions: ['adi'] }] });
+      if (r.canceled || !r.filePath) return null;
+      writeAtomic(r.filePath, files[0].text);
+      saved.push(r.filePath);
+    } else {
+      const r = await dialog.showOpenDialog(win, { title: `Where should the ${files.length} park files go?`, buttonLabel: 'Save files here', properties: ['openDirectory', 'createDirectory'], defaultPath: app.getPath('documents') });
+      if (r.canceled || !r.filePaths[0]) return null;
+      for (const f of files) {
+        let file = path.join(r.filePaths[0], f.name);
+        for (let n = 2; fs.existsSync(file); n++) file = path.join(r.filePaths[0], f.name.replace(/\.adi$/, `-${n}.adi`));
+        writeAtomic(file, f.text);
+        saved.push(file);
+      }
+    }
+    shell.showItemInFolder(saved[0]);
+    const noOperator = qsos.filter((q) => !q.operator).length;
+    const short = potaStats(qsos).days.filter((d) => d.counted < CONTACTS_NEEDED).map((d) => d.date);
+    return { files: saved, noOperator, short };
   });
   handle('export:cabrillo', async () => {
     const ev = event();
