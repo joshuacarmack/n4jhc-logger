@@ -32,6 +32,7 @@ const STATIC = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/admin.js': ['admin.js', 'text/javascript; charset=utf-8'],
   '/admin.css': ['admin.css', 'text/css; charset=utf-8'],
+  '/favicon.png': ['favicon.png', 'image/png'],
 };
 const SECURITY_HEADERS = {
   'cache-control': 'no-store',

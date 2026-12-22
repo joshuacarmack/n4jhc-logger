@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- N4JHC Logger: an antenna tower on the air, standing on a logged contact. -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1f6bf0"/>
+      <stop offset="1" stop-color="#0034a3"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="224" fill="url(#sky)"/>
+  <g fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round">
+    <g stroke-width="48">
+      <path d="M389 157A174 174 0 0 0 389 403M635 157A174 174 0 0 1 635 403"/>
+      <path d="M290 58A314 314 0 0 0 290 502M734 58A314 314 0 0 1 734 502" transform="translate(51.2 28) scale(.9)"/>
+    </g>
+    <path stroke-width="46" d="M512 300 382 700M512 300 642 700"/>
+    <path stroke-width="34" d="M466 442 602 578M558 442 422 578"/>
+  </g>
+  <circle cx="512" cy="280" r="60" fill="#fff"/>
+  <rect x="152" y="668" width="720" height="224" rx="56" fill="#fff"/>
+  <path d="M236 782 288 834 384 728" fill="none" stroke="#00853a" stroke-width="56" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M480 740H780M480 822H680" stroke="#0a3fae" stroke-width="44" stroke-linecap="round"/>
+</svg>

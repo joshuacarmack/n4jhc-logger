@@ -11,7 +11,8 @@
     "test": "node --test --test-timeout=60000 --no-warnings=ExperimentalWarning \"test/**/*.test.js\"",
     "build:win": "electron-builder --win",
     "build:mac": "electron-builder --mac",
-    "build:map": "node scripts/build-section-map.js"
+    "build:map": "node scripts/build-section-map.js",
+    "build:icons": "electron scripts/build-icons.js"
   },
   "engines": {
     "node": ">=22.13"
@@ -44,7 +45,7 @@
         "nsis",
         "portable"
       ],
-      "signAndEditExecutable": false
+      "signExecutable": false
     },
     "mac": {
       "target": [

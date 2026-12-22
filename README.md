@@ -125,6 +125,7 @@ Setup can be locked with a simple settings password (Setup tab). Operator, band,
 - `src/net/` is LAN sync, the dashboard uploader and the admin dashboard server; `src/admin/` is the admin page itself.
 - `src/main/` is the Electron main process and the preload bridge.
 - `src/renderer/` is the UI (plain HTML, CSS and JS, Leaflet for the map).
+- `build/icon.svg` is the app icon (`build/icon-small.svg` is a simpler drawing for 32 pixels and under). After changing either, `npm run build:icons` redraws the Windows, Mac and admin page icon files.
 - `assets/geo/sections.geojson` has the ARRL section shapes, so the map needs no internet. `npm run build:map` rebuilds it from US counties ([us-atlas](https://github.com/topojson/us-atlas), ISC), the county lists in `src/core/section-counties.js` (from ARRL's section boundary pages) and Canadian provinces ([click_that_hood](https://github.com/codeforgermany/click_that_hood), MIT).
 
 ## Plan

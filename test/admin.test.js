@@ -51,6 +51,7 @@ test('admin page: login, every station in one status, refused keys counted', asy
     const page = await fetch(`${base}/`);
     assert.equal(page.status, 200);
     assert.match(page.headers.get('content-security-policy'), /script-src 'self'/);
+    assert.equal((await fetch(`${base}/favicon.png`)).headers.get('content-type'), 'image/png');
     assert.equal((await fetch(`${base}/api/status`)).status, 401);
     assert.equal((await fetch(`${base}/api/contacts`)).status, 401);
     assert.equal((await fetch(`${base}/api/history`)).status, 401);
