@@ -3,11 +3,12 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
-const { app, BrowserWindow, ipcMain, dialog, shell, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, screen, powerMonitor, powerSaveBlocker } = require('electron');
 const { buildSummary, bonusChecklist } = require('../core/summary');
 const { buildRecap } = require('../core/recap');
 const { LABEL_SHEETS, CLOSINGS, countPrint, buildLabels, buildContactReport, buildCardList } = require('../core/qsl');
-const { sectionMapSvg } = require('../core/section-map-svg');
+const { sectionMapSvg, sectionMapShapes } = require('../core/section-map-svg');
+const { buildVisitor } = require('../core/visitor');
 const { findDupes } = require('../core/scoring');
 const { LogStore, ValidationError } = require('../core/log-store');
 const { buildStats } = require('../core/stats');
@@ -416,6 +417,12 @@ function runBackup() {
   }
 }
 
+// A computer that only runs the visitor screen: nobody signed in and no radio.
+// Its band and mode mean nothing, so no station should be warned about them.
+function displayOnly() {
+  return Boolean(visitorWin && !visitorWin.isDestroyed()) && !station().operator && !rigState.connected;
+}
+
 // After any local change: tell peers to pull now and queue a dashboard upload.
 function changed() {
   notifyNeeded();
@@ -429,7 +436,7 @@ function notifyRenderer() {
 }
 
 function notifyNeeded() {
-  if (neededWin && !neededWin.isDestroyed()) neededWin.webContents.send('state:changed');
+  for (const w of [neededWin, visitorWin]) if (w && !w.isDestroyed()) w.webContents.send('state:changed');
 }
 
 // ---- admin dashboard ---------------------------------------------------------
@@ -608,7 +615,7 @@ function networkState({ full = authStatus().unlocked } = {}) {
     if (p.clockSkewMs != null && Math.abs(p.clockSkewMs) > 60000) {
       warnings.push({ kind: 'clock', text: `${p.name || p.address}'s clock is ${Math.round(Math.abs(p.clockSkewMs) / 1000)} s ${p.clockSkewMs > 0 ? 'ahead of' : 'behind'} this station` });
     }
-    if (p.band === me.band && modeGroup(p.mode) === modeGroup(me.mode) && p.role !== 'gota' && me.role !== 'gota') {
+    if (!p.display && !displayOnly() && p.band === me.band && modeGroup(p.mode) === modeGroup(me.mode) && p.role !== 'gota' && me.role !== 'gota') {
       warnings.push({ kind: 'band', text: `${p.name || p.address} (${p.operator || 'no operator'}) is also on ${me.band} ${modeGroup(me.mode)}.${isGeneral(event()) ? '' : ' Only one signal per band and mode is allowed.'}` });
     }
   }
@@ -1229,6 +1236,12 @@ function registerIpc() {
     return all.filter((q) => matchesText(q, text)).reverse().slice(0, 300).map((q) => ({ ...q, dupe: dupes.has(q.id) }));
   });
   handle('window:needed', () => { openNeededWindow(); return true; });
+  handle('window:visitor', () => { openVisitorWindow(); return true; });
+  handle('visitor:get', () => ({
+    ...buildVisitor({ event: event(), stats: fullStats(), recent: store.recent(40), peers: sync ? sync.peerList() : [] }),
+    theme: station().theme,
+  }));
+  handle('visitor:map', () => sectionMapShapes(readSectionShapes()));
   handle('update:check', () => runUpdateCheck(true));
   handle('update:install', () => {
     if (!autoUpdater || !autoState || autoState.status !== 'downloaded') throw new Error('No update is ready to install');
@@ -1301,6 +1314,8 @@ function createWindow() {
   });
   win.removeMenu();
   win.loadFile(path.join(ROOT, 'src', 'renderer', 'index.html'));
+  // Closing the logger closes the visitor screen too, or it would keep the app running.
+  win.on('closed', () => { if (visitorWin && !visitorWin.isDestroyed()) visitorWin.close(); });
 }
 
 // A second window with only the needed sections in big type, for another
@@ -1317,6 +1332,24 @@ function openNeededWindow() {
   neededWin.on('closed', () => { neededWin = null; });
 }
 
+// The visitor screen: map, score, rate and latest contacts, full screen. It goes
+// on a second screen (a TV, say) when one is connected, and keeps the display awake.
+let visitorWin = null;
+function openVisitorWindow() {
+  if (visitorWin && !visitorWin.isDestroyed()) { visitorWin.focus(); return; }
+  const here = win && !win.isDestroyed() ? screen.getDisplayMatching(win.getBounds()) : screen.getPrimaryDisplay();
+  const { workArea } = screen.getAllDisplays().find((d) => d.id !== here.id) || here;
+  visitorWin = new BrowserWindow({
+    x: workArea.x, y: workArea.y, width: workArea.width, height: workArea.height,
+    title: 'Visitor screen', backgroundColor: '#ffffff', fullscreen: true,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  visitorWin.removeMenu();
+  visitorWin.loadFile(path.join(ROOT, 'src', 'renderer', 'visitor.html'));
+  const awake = powerSaveBlocker.start('prevent-display-sleep');
+  visitorWin.on('closed', () => { visitorWin = null; powerSaveBlocker.stop(awake); });
+}
+
 app.whenReady().then(() => {
   dbFile = process.env.N4JHC_DB || path.join(app.getPath('userData'), 'n4jhc-log.sqlite');
   store = new LogStore(dbFile);
@@ -1326,7 +1359,7 @@ app.whenReady().then(() => {
   sync = new SyncNode({
     store,
     getConfig: () => network(),
-    stationInfo: () => { const st = station(); return { name: st.name, operator: st.operator, band: st.band, mode: st.mode, role: st.role }; },
+    stationInfo: () => { const st = station(); return { name: st.name, operator: st.operator, band: st.band, mode: st.mode, role: st.role, display: displayOnly() }; },
     statusInfo: () => localStatus(),
     port: Number(process.env.N4JHC_SYNC_PORT) || 47812,
     udpPort: Number(process.env.N4JHC_UDP_PORT) || 47811,

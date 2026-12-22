@@ -95,7 +95,7 @@ table.log .del:hover { color: var(--bad); }
 .sec.flash { animation: flash 1.2s ease-out 3; }
 @keyframes flash { 50% { background: var(--good); } }
 
-#map { height: calc(100% - 28px); min-height: 360px; background: var(--map-bg); border: 1px solid var(--line); border-radius: 6px; }
+#map { height: calc(100% - 48px); min-height: 360px; background: var(--map-bg); border: 1px solid var(--line); border-radius: 6px; }
 .leaflet-container { background: var(--map-bg); }
 .legend { font-size: 12px; color: var(--muted); margin-top: 6px; display: flex; gap: 8px; align-items: center; }
 .sw { display: inline-block; width: 12px; height: 12px; border-radius: 2px; }

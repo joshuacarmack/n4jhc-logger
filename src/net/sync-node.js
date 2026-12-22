@@ -64,7 +64,7 @@ function parseHostPort(text, defaultPort) {
 
 class SyncNode extends EventEmitter {
   // store: LogStore. getConfig(): { eventKey, manualPeers: [] }.
-  // stationInfo(): { name, operator, band, mode, role } for the network panel.
+  // stationInfo(): { name, operator, band, mode, role, display } for the network panel.
   // statusInfo(): this station's full status for the admin dashboard (no secrets).
   constructor({ store, getConfig, stationInfo, statusInfo = () => ({}), port = 47812, udpPort = 47811, pullEveryMs = 1500, announceEveryMs = 3000, discovery = true }) {
     super();
@@ -255,7 +255,7 @@ class SyncNode extends EventEmitter {
       .map((p) => ({
         id: p.id, address: p.address, port: p.port, manual: Boolean(p.manual),
         name: p.info?.name || '', operator: p.info?.operator || '', band: p.info?.band || '', mode: p.info?.mode || '',
-        role: p.info?.role || '', lastSeen: p.lastSeen || null, online: Boolean(p.lastSeen && now - p.lastSeen < ONLINE_MS),
+        role: p.info?.role || '', display: Boolean(p.info?.display), lastSeen: p.lastSeen || null, online: Boolean(p.lastSeen && now - p.lastSeen < ONLINE_MS),
         clockSkewMs: p.clockSkewMs ?? null, lastError: p.lastError || null, lastErrorAt: p.lastErrorAt || null,
         vector: p.info?.vector || null,
         link: p.link ? { ...p.link } : null, firstSeen: p.firstSeen || null, onlineSince: p.onlineSince || null, offlineSince: p.offlineSince || null,

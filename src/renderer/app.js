@@ -1512,6 +1512,7 @@ function wire() {
   $('logFind').addEventListener('input', () => { clearTimeout(findTimer); findTimer = setTimeout(async () => { await runFind(); renderLog(); }, 150); });
   $('logFind').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); $('logFind').value = ''; runFind().then(renderLog); F.call.focus(); } else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); } });
   $('btnBigNeeded').addEventListener('click', () => api.openNeeded());
+  for (const b of document.querySelectorAll('[data-visitor]')) b.addEventListener('click', () => api.openVisitor());
   $('updateBar').addEventListener('click', async (e) => {
     if (e.target.closest('#uNotes')) { S.showNotes = !S.showNotes; renderUpdate(); return; }
     if (e.target.closest('#uDownload')) await call(api.openUpdate());
