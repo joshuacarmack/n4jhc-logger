@@ -8,6 +8,7 @@ const { rulesFor, isGeneral } = require('./rules');
 const { SECTIONS, SHAPE_SECTIONS, DX } = require('./sections');
 const { STATE_GROUPS } = require('./states');
 const { modeGroup } = require('./bands');
+const { isPota } = require('./parks');
 
 const HOW = { PH: 'Voice', CW: 'Morse', DG: 'Digital' };
 const LATEST = 14;
@@ -18,6 +19,7 @@ const ABOUT = {
   'ARRL-FD': 'Ham radio clubs across the US and Canada are on the air this weekend, reaching as many other stations as they can.',
   WFD: 'Ham radio operators are on the air this weekend, practicing for emergencies in winter conditions.',
   GENERAL: 'These are live two-way radio contacts.',
+  pota: 'This is Parks on the Air: we set up a radio station in a park and see how many people we can reach.',
 };
 
 // stats: buildStats() with opts.self, so it says who is on the air.
@@ -37,7 +39,7 @@ function buildVisitor({ event, stats, recent = [], peers = [] }) {
   return {
     call: event.call || '',
     eventName: general ? event.name : `${rules.name} ${event.year}`,
-    about: ABOUT[rules.contest],
+    about: isPota(event) ? ABOUT.pota : ABOUT[rules.contest],
     tiles: [contacts, general ? { label: 'States and provinces', value: states.length } : { label: 'Score', value: sc.total }, lastHour],
     worked,
     mapCaption: general ? `${states.length} of ${stateNames.size} states and provinces reached` : `${worked.length} of ${SECTIONS.length} radio sections reached`,

@@ -30,7 +30,7 @@ const F = {
   band: $('fBand'), mode: $('fMode'), freq: $('fFreq'),
 };
 // The exchange boxes of general and special event logs, by QSO field.
-const G = { rst_sent: $('fRstSent'), rst_rcvd: $('fRstRcvd'), name: $('fName'), qth: $('fQth'), state: $('fState'), notes: $('fNotes') };
+const G = { rst_sent: $('fRstSent'), rst_rcvd: $('fRstRcvd'), name: $('fName'), qth: $('fQth'), state: $('fState'), their_parks: $('fPark'), notes: $('fNotes') };
 
 // 59 in phone, 599 in CW and RTTY. FT8 and FT4 reports are in dB, so no guess there.
 function usualRst(modeId) {
@@ -87,14 +87,15 @@ function renderHeader() {
   const { event, station, stats } = S.state;
   const wfd = S.static.scoring === 'objectives';
   const general = S.static.general;
-  $('eventSummary').textContent = general ? `${event.call || '—'} · ${event.name}` : `${event.call || '—'} ${event.class} ${event.section}` + (!wfd && event.gotaCall ? ` · GOTA ${event.gotaCall}` : '');
+  $('eventSummary').textContent = S.static.pota ? `${event.call} · ${event.parks.join(' ')}` : general ? `${event.call || '—'} · ${event.name}` : `${event.call || '—'} ${event.class} ${event.section}` + (!wfd && event.gotaCall ? ` · GOTA ${event.gotaCall}` : '');
   $('eventSummary').title = general ? event.name : `${S.static.contestName} ${event.year}`;
   const role = station.role === 'gota' ? 'GOTA' : station.role === 'vhf' ? 'Free VHF' : 'Main';
   $('stationSummary').textContent = general ? (station.name || 'Unnamed station') : `${wfd ? `WFD ${event.year} · ` : ''}${station.name || 'Unnamed station'} · ${wfd && station.role === 'gota' ? 'Main' : role}`;
   renderOperator();
   const sc = stats.score;
   $('scoreSummary').innerHTML = `<div class="stat"><span>QSOs</span><b>${sc.qsos}</b></div>`
-    + (general ? `<div class="stat"><span>States</span><b>${workedStates()}</b></div>` : `<div class="stat"><span>Score</span><b>${sc.total}</b></div>`)
+    + (S.static.pota ? `<div class="stat" title="Contacts that count today (UTC). ${stats.pota.needed} in one UTC day activate the park."><span>Today</span><b>${stats.pota.today.counted}/${stats.pota.needed}</b><i>${stats.pota.p2p} park to park</i></div>`
+      : general ? `<div class="stat"><span>States</span><b>${workedStates()}</b></div>` : `<div class="stat"><span>Score</span><b>${sc.total}</b></div>`)
     + `<div class="stat" title="QSOs in the last 10 minutes x 6, and in the last 60 minutes"><span>Rate /h</span><b>${stats.rate.perHourFrom10}</b><i>${stats.rate.last60} last hr</i></div>`;
 }
 
@@ -112,12 +113,13 @@ function renderLog() {
   $('logFindCount').textContent = S.logFind ? `${rows.length}${rows.length === 300 ? '+' : ''} found` : '';
   $('logCount').textContent = `(${S.state.stats.score.qsos} QSOs${S.state.stats.score.dupes ? `, ${S.state.stats.score.dupes} dupes` : ''})`;
   const general = S.static.general;
-  $('logHead').innerHTML = `<tr><th>UTC</th><th>Call</th>${general ? '<th>Name</th><th>State</th>' : '<th>Cl</th><th>Sec</th>'}<th>Band</th><th>Mode</th><th>Op</th><th></th></tr>`;
+  $('logHead').innerHTML = `<tr><th>UTC</th><th>Call</th>${general ? `<th>Name</th><th>State</th>${S.static.pota ? '<th>Park</th>' : ''}` : '<th>Cl</th><th>Sec</th>'}<th>Band</th><th>Mode</th><th>Op</th><th></th></tr>`;
   if (general) {
     // Special events run for days, so the date shows too.
+    const repeats = new Set(S.static.pota ? S.state.stats.pota.repeats : []);
     $('logBody').innerHTML = rows.map((q) => `
-    <tr data-id="${esc(q.id)}" title="${esc([q.rst_sent && `Sent ${q.rst_sent}`, q.rst_rcvd && `rcvd ${q.rst_rcvd}`, q.qth, q.grid, q.notes].filter(Boolean).join(' · '))}">
-      <td class="when"><span class="muted">${esc(q.ts.slice(5, 10))}</span> ${utc(q.ts)}</td><td>${esc(q.call)}</td><td>${esc(q.name)}</td><td>${esc(q.state)}</td>
+    <tr data-id="${esc(q.id)}" class="${repeats.has(q.id) ? 'dupe' : ''}" title="${esc([repeats.has(q.id) && 'Repeat: POTA counts it once a day per band, mode and park', q.rst_sent && `Sent ${q.rst_sent}`, q.rst_rcvd && `rcvd ${q.rst_rcvd}`, q.qth, q.grid, q.notes].filter(Boolean).join(' · '))}">
+      <td class="when"><span class="muted">${esc(q.ts.slice(5, 10))}</span> ${utc(q.ts)}</td><td>${esc(q.call)}</td><td>${esc(q.name)}</td><td>${esc(q.state)}</td>${S.static.pota ? `<td>${q.their_parks.split(',').map((p) => `<span class="park-no">${esc(p)}</span>`).join(' ')}</td>` : ''}
       <td>${esc(q.band)}</td><td>${esc(q.mode)}</td><td>${esc(q.operator)}</td>
       <td><button class="del" data-del="${esc(q.id)}" title="Delete">✕</button></td>
     </tr>`).join('');
@@ -184,6 +186,18 @@ function renderMatrix() {
   $('operators').innerHTML = ops.map(([op, n]) => `<span class="chip">${esc(op)} ${n}</span>`).join('') || '<span class="muted">No operators yet</span>';
 }
 
+// Parks on the Air: today's progress, and every UTC day at this park.
+function renderPota() {
+  const p = S.state.stats.pota;
+  const left = p.needed - p.today.counted;
+  $('potaGoal').textContent = left > 0
+    ? `${p.today.counted} of ${p.needed} contacts today. ${left} more before 0000 UTC to activate the park.`
+    : `✓ Park activated today with ${p.today.counted} contacts.`;
+  $('potaGoal').classList.toggle('done', left <= 0);
+  $('potaDays').innerHTML = p.days.length ? `<table><tr><th>UTC day</th><th>Count</th><th>Park to park</th><th>Repeats</th><th></th></tr>${[...p.days].reverse().map((d) => `
+    <tr><td>${esc(d.date)}</td><td>${d.counted}</td><td>${d.p2p}</td><td>${d.repeats}</td><td>${d.counted >= p.needed ? '✓ Activated' : `${p.needed - d.counted} short`}</td></tr>`).join('')}</table>` : '';
+}
+
 function renderScore() {
   const sc = S.state.stats.score;
   const pts = S.static.pointsByModeGroup;
@@ -196,6 +210,7 @@ function renderScore() {
     <tr class="total"><td>QSOs</td><td>${sc.qsos}</td></tr>
     <tr><td>States and provinces</td><td>${workedStates()}</td></tr>
   </table>`;
+    if (S.static.pota) renderPota();
     return;
   }
   if (wfd) {
@@ -286,6 +301,7 @@ function renderSetup() {
   }
   $('eventCounts').textContent = S.state.eventChoices.filter((c) => c.qsos).map((c) => `${c.label.replace(/ \([^()]*\)$/, '')}: ${c.qsos} QSOs`).join(' · ');
   if (S.static.general) set('sEventName', event.name);
+  if (S.static.pota) set('sParks', event.parks.join(' '));
   set('sCall', event.call); set('sGota', event.gotaCall); set('sClass', event.class);
   set('sSection', event.section); set('sPower', event.power); set('sClub', event.club);
   set('sStationName', station.name); set('sRole', station.role);
@@ -598,7 +614,7 @@ function renderNetwork() {
   }
   $('netSelf').textContent = `This station listens on port ${n.port ?? '—'}${n.keyId ? ` · event key id ${n.keyId}` : ''}. Logging never waits for the network.`;
   const lines = n.dashboardSkipped
-    ? ['Off for the general log. The public dashboard keeps showing the last event.']
+    ? ['Off for this log. The public dashboard keeps showing the last event.']
     : !n.dashboardUrl || !n.dashboardSecretSet
     ? ['Dashboard uploads are off: set the Worker URL and ingest secret in Setup › Public dashboard.']
     : [
@@ -732,8 +748,8 @@ function renderRig() {
 
 function fillText(text) {
   const ev = S.state.event; const st = S.state.station;
-  const ctx = { MYCALL: st.role === 'gota' && ev.gotaCall ? ev.gotaCall : ev.call, MYCLASS: ev.class, MYSECT: ev.section, CALL: F.call.value.trim(), OP: st.operator };
-  return String(text || '').replace(/\{(MYCALL|MYCLASS|MYSECT|CALL|OP)\}/gi, (_, k) => String(ctx[k.toUpperCase()] || '').toUpperCase()).replace(/\s+/g, ' ').trim();
+  const ctx = { MYCALL: st.role === 'gota' && ev.gotaCall ? ev.gotaCall : ev.call, MYCLASS: ev.class, MYSECT: ev.section, MYPARK: (ev.parks || []).join(' '), CALL: F.call.value.trim(), OP: st.operator };
+  return String(text || '').replace(/\{(MYCALL|MYCLASS|MYSECT|MYPARK|CALL|OP)\}/gi, (_, k) => String(ctx[k.toUpperCase()] || '').toUpperCase()).replace(/\s+/g, ' ').trim();
 }
 
 // The Keyer tab: every message with what it will actually send, always visible.
@@ -1202,7 +1218,7 @@ async function runFind() {
 
 async function refresh(flash) {
   S.state = await call(api.getState());
-  if (S.state.eventId !== S.static.eventId) {
+  if (S.state.eventId !== S.static.eventId || (S.state.event.type === 'pota') !== S.static.pota) {
     // Another station (or this one) switched contest: reload its rules and lists.
     S.static = await call(api.getStatic());
     buildStaticUi();
@@ -1245,7 +1261,11 @@ async function checkCall() {
   const dupe = res.dupe && !(S.editing && S.editing.call === res.call);
   F.call.classList.toggle('dupe', dupe);
   const others = res.worked.filter((w) => !(w.band === F.band.value && w.mode_group === modeGroup(F.mode.value)));
-  if (res.last && !S.editing) {
+  const here = res.today.filter((w) => w.band === F.band.value && w.mode === F.mode.value);
+  if (here.length && !S.editing) {
+    const from = [...new Set(here.flatMap((w) => w.their_parks.split(',')).filter(Boolean))];
+    setStatus(`${res.call} already worked today on ${F.band.value} ${F.mode.value}${from.length ? ` from ${from.join(', ')}` : ''}. Counts again on another band or mode, from another park, or after 0000 UTC.`, 'warn', true);
+  } else if (res.last && !S.editing) {
     const l = res.last;
     setStatus(`${res.call} worked before: ${[l.name, l.qth, l.state].filter(Boolean).join(', ')}${l.name || l.qth || l.state ? ' · ' : ''}${l.band} ${l.mode}, ${l.ts.slice(5, 10)} ${utc(l.ts)}`, 'good', true);
   } else if (dupe) setStatus(`DUPE: ${res.call} already worked on ${F.band.value} ${modeGroup(F.mode.value)}`, 'bad', true);
@@ -1320,9 +1340,11 @@ async function submit() {
     const fresh = new Set(S.state.stats.sectionsWorked.filter((s) => !before.has(s)));
     if (fresh.size) renderSections(fresh);
     if (!wasEdit) {
+      const repeat = S.static.pota && S.state.stats.pota.repeats.includes(q.id);
+      const theirPark = S.static.pota && q.their_parks ? ` · PARK TO PARK ${q.their_parks.replace(/,/g, ' ')}` : '';
       const dupe = S.state.recent.find((r) => r.id === q.id)?.dupe;
       const banned = (S.static.bannedModes || []).includes(q.mode);
-      setStatus(`Logged ${[q.call, q.class, q.section, q.name, q.state].filter(Boolean).join(' ')} on ${q.band} ${q.mode_group}` + (dupe ? ' (dupe, 0 points)' : '') + (banned ? ` (${q.mode} is not allowed in ${S.static.contestName}: 0 points)` : '') + (fresh.size ? ` · NEW SECTION ${[...fresh].join(' ')}` : ''), dupe || banned ? 'warn' : 'good');
+      setStatus(`Logged ${[q.call, q.class, q.section, q.name, q.state].filter(Boolean).join(' ')} on ${q.band} ${q.mode_group}` + (dupe ? ' (dupe, 0 points)' : '') + (banned ? ` (${q.mode} is not allowed in ${S.static.contestName}: 0 points)` : '') + (fresh.size ? ` · NEW SECTION ${[...fresh].join(' ')}` : '') + theirPark + (repeat ? ' (repeat today, POTA won\'t count it)' : ''), dupe || banned || repeat ? 'warn' : 'good');
     }
     return true;
   } catch (err) {
@@ -1474,7 +1496,25 @@ function wire() {
     await refresh();
     setStatus(`Now logging ${name}`, 'good');
   }));
-  ev('sEventName', 'name', false);
+  $('btnNewPota').addEventListener('click', guarded(async () => {
+    const parks = $('newPotaParks').value.trim().toUpperCase();
+    const callsign = $('newPotaCall').value.trim().toUpperCase();
+    if (!window.confirm(`Start a Parks on the Air log for ${parks || '(no park)'} as ${callsign || '(no callsign)'} and switch every station to it?`)) return;
+    await call(api.createPota({ parks, call: callsign, state: $('newPotaState').value }));
+    for (const id of ['newPotaParks', 'newPotaCall', 'newPotaState']) $(id).value = '';
+    await refresh();
+    setStatus(`Now logging ${S.state.event.name}`, 'good');
+  }));
+  $('btnPota').addEventListener('click', guarded(async () => {
+    const r = await call(api.exportPota());
+    if (!r) return;
+    const notes = [
+      r.noOperator && `${r.noOperator} contact${r.noOperator === 1 ? ' has' : 's have'} no operator, which POTA needs in a club log`,
+      r.short.length && `under 10 contacts on ${r.short.join(', ')}, so no activation credit for ${r.short.length === 1 ? 'that day' : 'those days'}`,
+    ].filter(Boolean);
+    setStatus(`Saved ${r.files.length === 1 ? r.files[0] : `${r.files.length} files, one per park`}${notes.length ? `. Note: ${notes.join('; ')}.` : ''}`, notes.length ? 'warn' : 'good');
+  }));
+  ev('sEventName', 'name', false); ev('sParks', 'parks');
   ev('sCall', 'call'); ev('sGota', 'gotaCall'); ev('sClass', 'class'); ev('sSection', 'section');
   ev('sPower', 'power', false); ev('sClub', 'club', false);
   const st = (id, key, upper = true) => $(id).addEventListener('change', guarded(async () => {
@@ -1726,10 +1766,11 @@ function buildStaticUi() {
     <td><input class="note" data-note="${b.id}" placeholder="Proof: where it is, who has it" maxlength="500"></td></tr>`).join('');
   const { general } = S.static;
   document.body.classList.toggle('general', general);
+  document.body.classList.toggle('pota', S.static.pota);
   for (const [tab, show] of [['sections', !general], ['map', !general], ['check', !general], ['states', general]]) document.querySelector(`#tabs [data-tab="${tab}"]`).classList.toggle('hidden', !show);
   document.querySelector('#tabs [data-tab="score"]').textContent = general ? 'Totals' : 'Score';
   $('sCallLabel').textContent = general ? 'Callsign on the air' : 'Club call';
-  $('sSectionLabel').textContent = general ? 'Our state (sent in messages)' : 'Section';
+  $('sSectionLabel').textContent = S.static.pota ? 'State the park is in' : general ? 'Our state (sent in messages)' : 'Section';
   $('sClass').placeholder = S.static.contest === 'WFD' ? '2O' : '4A';
   $('sClassLabel').textContent = S.static.contest === 'WFD' ? 'Class (number + H/I/O/M)' : 'Class';
   $('sGotaWrap').classList.toggle('hidden', S.static.contest !== 'ARRL-FD');

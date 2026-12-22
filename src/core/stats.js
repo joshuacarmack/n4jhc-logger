@@ -3,6 +3,7 @@
 const { BAND_IDS, MODE_GROUPS } = require('./bands');
 const { computeScore } = require('./scoring');
 const { operatorStats, onAir } = require('./operator-stats');
+const { isPota, potaStats } = require('./parks');
 
 // Everything the score, sections and matrix panes need, from one pass over the log.
 // opts.roster (the operator list) and opts.self / opts.peers (this station and
@@ -51,6 +52,7 @@ function buildStats(qsos, settings = {}, claims = {}, now = Date.now(), opts = {
     sectionsWorked: Object.keys(sections).sort(),
     sectionCounts: sections,
     states,
+    pota: isPota(settings) ? potaStats(valid, now) : null,
     operators,
     operatorStats: operatorStats(valid, { event: settings, roster: opts.roster || [], now }),
     onAir: opts.self ? onAir(valid, { self: opts.self, peers: opts.peers || [], roster: opts.roster || [], now }) : null,
