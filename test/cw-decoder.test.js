@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { CwDecoder, findCalls, findExchange, isCall } = require('../src/core/cw-decoder');
+const { CwDecoder, findCalls, findCaller, findExchange, isCall, ifDirection, WIDE_RATE } = require('../src/core/cw-decoder');
 const { makeAudio } = require('./cw-audio');
 
 const TEXT = 'CQ FD CQ FD DE K4ABC K4ABC FD W1XYZ 3A TN R 2F EMA TU K4ABC';
@@ -79,4 +79,36 @@ test('finds calls, and says which are sure', () => {
 test('finds the last class and section', () => {
   assert.deepEqual(findExchange('K4ABC 3A TN R 2F EMA TU', ['TN', 'EMA']), { class: '2F', section: 'EMA' });
   assert.equal(findExchange('R 3A XX 5Z TN', ['TN']), null);
+});
+
+test('knows who is calling CQ, and who is only being worked', () => {
+  assert.equal(findCaller('CQ FD K4ABC K4ABC FD'), 'K4ABC');
+  assert.equal(findCaller('CQ CQ DE W1XYZ W1XYZ K'), 'W1XYZ');
+  assert.equal(findCaller('CQ FD K4ABC FD N4JHC 2F EMA'), 'K4ABC');
+  assert.equal(findCaller('N4JHC 3A TN R 2F EMA'), null);
+  assert.equal(findCaller('CQ FD'), null);
+});
+
+// A made-up band in the radio's 12 kHz IF signal, with the radio on `dial`.
+const BAND = [[-4200, 20, 'K1AAA'], [-1500, 26, 'W2BBB'], [300, 18, 'VE3CCC'], [2100, 30, 'N4DDD'], [4400, 23, 'K5EEE']];
+function wide(dial, flipped, seconds) {
+  const signals = BAND.map(([at, wpm, c], i) => ({ hz: 12000 + (flipped ? -1 : 1) * (at - dial), wpm, amp: 0.1 + 0.05 * i, at: 0.2 * i, text: Array(4).fill(`CQ FD ${c} ${c} FD`).join('  ') }));
+  const d = new CwDecoder({ rate: WIDE_RATE, lowHz: 3500, highHz: 20500, maxSignals: 30 });
+  d.push(makeAudio({ signals, seconds, noise: 0.05, rate: WIDE_RATE, seed: dial + 9 }));
+  return d;
+}
+
+test('wide scan: finds the callers across the radio\'s IF signal', () => {
+  const heard = wide(0, false, 14).signals();
+  assert.deepEqual(heard.map((s) => findCaller(s.text.slice(0, s.text.lastIndexOf(' ')))), BAND.map((b) => b[2]));
+  heard.forEach((s, i) => assert.ok(Math.abs(s.pitch - 12000 - BAND[i][0]) < 12, `${s.pitch}`));
+});
+
+test('wide scan: tells which way the IF signal runs from tuning a little', () => {
+  for (const flipped of [false, true]) assert.equal(ifDirection(wide(0, flipped, 3).profile(), wide(250, flipped, 3).profile(), 250), flipped ? -1 : 1);
+  // The radio didn't move, or there is nothing to go by.
+  assert.equal(ifDirection(wide(0, false, 3).profile(), wide(0, false, 3).profile(), 250), 0);
+  const empty = new Float64Array(1000);
+  assert.equal(ifDirection(empty, empty, 250), 0);
+  assert.equal(new CwDecoder().profile(), null);
 });

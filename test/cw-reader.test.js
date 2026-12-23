@@ -16,3 +16,11 @@ test('works out the frequency of a signal from its pitch', async () => {
   assert.equal(signalKhz(rig('icom', 'USB'), 1100, 600), null);
   assert.equal(signalKhz({ connected: false }, 1100, 600), null);
 });
+
+test('works out the frequency of a station in a wide scan, either way round', async () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'cw-reader.js'), 'utf8');
+  const { wideKhz } = await import(`data:text/javascript,${encodeURIComponent(src)}`);
+  assert.equal(wideKhz({ freqKhz: 7030 }, 13500, false), 7031.5);
+  assert.equal(wideKhz({ freqKhz: 7030 }, 13500, true), 7028.5);
+  assert.equal(wideKhz({ freqKhz: null }, 13500, true), null);
+});

@@ -151,3 +151,68 @@ test('a new message is not cut off by the end of the last one', async () => {
   await rig.close();
   assert.equal(radio.transmitting, false);
 });
+
+test('wide scan: switches the radio over, blocks sending, and puts everything back', async () => {
+  const { radio, rig } = await connect({ freqHz: 7030000 });
+  let saved = null;
+  await rig.startScan('AM', (b) => { saved = b; });
+  assert.deepEqual([radio.usbOutput, radio.mode, radio.filter], [1, 0x02, 1]);
+  assert.deepEqual(saved, { mode: 0x03, filter: 2, output: 0, scanMode: 0x02 });
+  assert.deepEqual(rig.state.scan, { kind: 'AM', ready: true });
+  assert.equal(await rig.sendCw('TEST'), false);
+  assert.equal(await rig.playVoice(1), false);
+  assert.equal(await rig.ptt(true), false);
+  assert.deepEqual([radio.sent, radio.voice, radio.ptt], [[], [], []]);
+  await rig.endScan({ freqHz: 7031250 });
+  assert.deepEqual([radio.usbOutput, radio.mode, radio.filter, radio.freqHz], [0, 0x03, 2, 7031250]);
+  assert.deepEqual([rig.state.scan, rig.state.mode, rig.state.freqHz], [null, 'CW', 7031250]);
+  assert.equal(await rig.sendCw('TEST'), true);
+  await rig.close();
+});
+
+test('wide scan: closing the logger puts the radio back', async () => {
+  const { radio, rig } = await connect();
+  await rig.startScan('FM');
+  assert.equal(radio.mode, 0x05);
+  await rig.close();
+  assert.deepEqual([radio.usbOutput, radio.mode, radio.filter], [0, 0x03, 2]);
+});
+
+test('wide scan: picking a mode on the radio ends it and keeps that mode', async () => {
+  const { radio, rig } = await connect();
+  await rig.startScan('AM');
+  radio.mode = 0x01;
+  await new Promise((r) => setTimeout(r, 200));
+  assert.deepEqual([radio.usbOutput, radio.mode, rig.state.scan], [0, 0x01, null]);
+  await rig.close();
+});
+
+test('wide scan: a radio that refuses is left as it was, and one refusal is tried again', async () => {
+  const { radio, rig } = await connect();
+  radio.refuseFor = 1;
+  await rig.startScan('AM');
+  assert.equal(radio.usbOutput, 1);
+  radio.refuseFor = 5;
+  await assert.rejects(rig.endScan(), /normal USB sound/);
+  assert.ok(rig.state.scan, 'still on, so Stop can be tried again');
+  await rig.endScan();
+  assert.equal(radio.usbOutput, 0);
+  radio.refuseFor = 4;
+  await assert.rejects(rig.startScan('AM'), /IF output/);
+  assert.deepEqual([radio.usbOutput, radio.mode, rig.state.scan], [0, 0x03, null]);
+  radio.mode = 0x01;
+  await assert.rejects(rig.startScan('AM'), /CW first/);
+  await rig.close();
+});
+
+test('wide scan: after a crash, puts back only what the scan left behind', async () => {
+  const before = { mode: 0x03, filter: 2, output: 0, scanMode: 0x02 };
+  const { radio, rig } = await connect({ mode: 0x02 });
+  radio.usbOutput = 1;
+  await rig.recoverScan(before);
+  assert.deepEqual([radio.usbOutput, radio.mode], [0, 0x03]);
+  radio.mode = 0x01;
+  await rig.recoverScan(before); // someone has set it since
+  assert.equal(radio.mode, 0x01);
+  await rig.close();
+});

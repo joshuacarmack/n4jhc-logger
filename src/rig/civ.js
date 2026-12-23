@@ -14,6 +14,9 @@ const NG = 0xfa;
 const CMD = {
   READ_FREQ: 0x03,
   READ_MODE: 0x04,
+  SET_FREQ: 0x05,
+  SET_MODE: 0x06, // data: mode, filter 1-3
+  SETTING: 0x1a, // sub 0x05, data 0x00 0x59: sound on the USB cable, 00 AF, 01 IF
   LEVEL: 0x14, // sub 0x0C = CW keying speed
   SEND_CW: 0x17,
   FUNC: 0x16, // sub 0x47 = break-in: 00 off, 01 semi, 02 full

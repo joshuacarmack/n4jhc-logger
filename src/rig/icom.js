@@ -15,6 +15,7 @@ const civ = require('./civ');
 const { SerialRig, listPorts } = require('./serial-rig');
 
 const CONTROLLER = 0xe0;
+const USB_OUTPUT = [0x00, 0x59]; // the ACC/USB Output Select setting
 const UNKEY_TRIES = 3;
 
 class IcomRig extends SerialRig {
@@ -29,6 +30,12 @@ class IcomRig extends SerialRig {
     await this._openPort({ baudRate: this.baudRate });
     this._set({ connected: true, error: null });
     this._startPolling();
+  }
+
+  // Put the radio's settings back before letting go of it.
+  async close() {
+    if (this.scan && this.port && this.state.connected) await this.endScan().catch(() => {});
+    return super.close();
   }
 
   _command(cmd, sub = null, data = []) {
@@ -57,6 +64,8 @@ class IcomRig extends SerialRig {
     if (fr && fr.data) this._set({ freqHz: civ.decodeFreq(fr.data), error: null });
     const md = await this._command(civ.CMD.READ_MODE);
     if (md && md.data) this._set({ mode: civ.RIG_MODES[md.data[0]] || null });
+    // Someone picked another mode on the radio itself: leave it there, but give the audio back.
+    if (this.scan && this.scan.ready && md && md.data && md.data[0] !== this.scan.mode) await this.endScan({ keepMode: true }).catch(() => {});
     if (!fr && !md && this.state.connected) this._set({ error: 'Radio not answering. Check CI-V address and baud rate.' });
   }
 
@@ -79,6 +88,7 @@ class IcomRig extends SerialRig {
   }
 
   async sendCw(text) {
+    if (this.scan) return false;
     const chunks = civ.cwChunks(text);
     if (!chunks.length) return true;
     await this.ensureBreakIn();
@@ -101,15 +111,95 @@ class IcomRig extends SerialRig {
   // Play voice memory T1-T8 (0 stops).
   async playVoice(n) {
     const m = Math.max(0, Math.min(8, Number(n) || 0));
+    if (m && this.scan) return false;
     const r = await this._command(civ.CMD.VOICE, 0x00, [m]);
     const now = Date.now();
     this._set({ sendingUntil: m ? now + 4000 : 0, sendQueue: m ? [{ kind: 'voice', n: m, start: now, end: now + 4000 }] : [] });
     return Boolean(r && r.ok);
   }
 
+  // Ask until the radio says yes: a lost command here would leave it set up wrong.
+  async _insist(cmd, sub, data, what) {
+    for (let i = 0; i < 4; i++) {
+      const r = await this._command(cmd, sub, data);
+      if (r && r.ok) return;
+    }
+    throw new Error(`The radio didn't accept ${what}`);
+  }
+
+  async setFreq(hz) {
+    await this._insist(civ.CMD.SET_FREQ, null, civ.encodeFreq(hz), 'the frequency');
+    this._set({ freqHz: Math.round(hz) });
+  }
+
+  // 0 when the USB cable carries normal sound, 1 for the 12 kHz IF signal, null if the radio won't say.
+  async _usbOutput() {
+    const r = await this._command(civ.CMD.SETTING, 0x05, USB_OUTPUT);
+    return r && r.data && r.data.length >= 4 ? r.data[r.data.length - 1] : null;
+  }
+
+  // ---- wide scan: the radio sends its 12 kHz IF over USB, as wide as the
+  // receive mode lets through (AM 9 kHz, FM 15 kHz), instead of filtered CW.
+  // `remember` gets what to put back, before anything is changed.
+  async startScan(kind, remember = () => {}) {
+    if (this.scan) return;
+    if (this.transmitting || this.state.sendingUntil > Date.now()) throw new Error('Wait until the radio has stopped sending');
+    const mode = kind === 'FM' ? 0x05 : 0x02;
+    const scan = this.scan = { kind, mode, ready: false, before: null };
+    try {
+      const md = await this._command(civ.CMD.READ_MODE);
+      if (!md || !md.data) throw new Error("The radio didn't answer");
+      if (md.data[0] !== 0x03 && md.data[0] !== 0x07) throw new Error('Put the radio in CW first');
+      const output = await this._usbOutput();
+      if (output === null) throw new Error('This radio has no wide signal on its USB cable');
+      const before = { mode: md.data[0], filter: md.data[1] || 1, output, scanMode: mode };
+      remember(before);
+      scan.before = before;
+      this._set({ scan: { kind, ready: false } });
+      await this._insist(civ.CMD.SETTING, 0x05, [...USB_OUTPUT, 0x01], 'the IF output setting');
+      await this._insist(civ.CMD.SET_MODE, null, [mode, 0x01], `${kind} mode`);
+      scan.ready = true;
+      this._set({ scan: { kind, ready: true } });
+    } catch (err) {
+      if (scan.before) await this.endScan().catch(() => {});
+      else this.scan = null;
+      throw err;
+    }
+  }
+
+  // Back to how the radio was, on `freqHz` if given. If the radio doesn't take
+  // it, the scan stays on so that Stop can be tried again.
+  async endScan({ freqHz = null, keepMode = false } = {}) {
+    const { scan } = this;
+    if (!scan || !scan.before) return;
+    if (scan.ending) return scan.ending;
+    scan.ending = (async () => {
+      const { mode, filter, output } = scan.before;
+      const hz = freqHz || this.state.freqHz;
+      await this._insist(civ.CMD.SETTING, 0x05, [...USB_OUTPUT, output], 'its normal USB sound');
+      if (!keepMode) {
+        await this._insist(civ.CMD.SET_MODE, null, [mode, filter], 'CW mode');
+        if (hz) await this._insist(civ.CMD.SET_FREQ, null, civ.encodeFreq(hz), 'the frequency');
+      }
+      this.scan = null;
+      this._set({ scan: null, ...(keepMode ? {} : { mode: civ.RIG_MODES[mode], freqHz: hz }) });
+    })();
+    try { await scan.ending; } finally { scan.ending = null; }
+  }
+
+  // After a crash or a pulled cable during a scan: put back only what is still
+  // as the scan left it, in case someone has set the radio since.
+  async recoverScan(before) {
+    if ((await this._usbOutput()) !== 0x01) return;
+    await this._insist(civ.CMD.SETTING, 0x05, [...USB_OUTPUT, before.output], 'its normal USB sound');
+    const md = await this._command(civ.CMD.READ_MODE);
+    if (md && md.data && md.data[0] === before.scanMode) await this._insist(civ.CMD.SET_MODE, null, [before.mode, before.filter], 'CW mode');
+  }
+
   // Transmit on or off. For phone audio from the computer the IC-7300 needs
   // Menu › Set › Connectors › MOD Input › DATA OFF MOD set to USB (or MIC,USB).
   async ptt(on) {
+    if (on && this.scan) return false;
     const run = this.pttRun = (this.pttRun || 0) + 1;
     if (!on) return this._unkey(run);
     // Counts as transmitting from the moment it's asked to, in case we close before it answers.

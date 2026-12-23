@@ -17,6 +17,9 @@ class FakeIc7300 extends EventEmitter {
     this.breakIn = 0x00; // off, as a radio fresh out of the box
     this.ptt = []; // transmit on (true) / off (false), in order
     this.transmitting = false;
+    this.filter = 0x02;
+    this.usbOutput = 0x00; // 00 AF, 01 IF
+    this.refuseFor = 0; // answer this many setting commands with "no"
   }
 
   // The object the rig code gets as its serial port.
@@ -37,7 +40,15 @@ class FakeIc7300 extends EventEmitter {
       if (f.to !== this.address) continue;
       switch (f.cmd) {
         case 0x03: this._reply(p, 0x03, null, civ.encodeFreq(this.freqHz)); break;
-        case 0x04: this._reply(p, 0x04, null, [this.mode, 0x01]); break;
+        case 0x04: this._reply(p, 0x04, null, [this.mode, this.filter]); break;
+        case 0x05: this.freqHz = civ.decodeFreq(f.data); this._reply(p, civ.OK); break;
+        case 0x06: [this.mode, this.filter] = f.data; this._reply(p, civ.OK); break;
+        case 0x1a:
+          if (f.data[0] !== 0x05 || f.data[1] !== 0x00 || f.data[2] !== 0x59) { this._reply(p, civ.NG); break; }
+          if (f.data.length === 3) this._reply(p, 0x1a, 0x05, [0x00, 0x59, this.usbOutput]);
+          else if (this.refuseFor > 0) { this.refuseFor--; this._reply(p, civ.NG); }
+          else { this.usbOutput = f.data[3]; this._reply(p, civ.OK); }
+          break;
         case 0x14: this.wpmLevel = [...f.data.subarray(1)]; this._reply(p, civ.OK); break;
         case 0x17:
           if (f.data[0] === 0xff) { this.sent.push('<STOP>'); this._reply(p, civ.OK); }
