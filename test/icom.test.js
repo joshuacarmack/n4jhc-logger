@@ -88,3 +88,66 @@ test('closing while transmitting unkeys the radio first, even mid-poll', async (
   await rig2.close();
   assert.equal(radio2.transmitting, false);
 });
+
+// Loses the first `n` transmit commands or answers that `match` picks.
+function lossy(radio, { n = 1, commands = false, on }) {
+  let left = n;
+  const handle = radio._handle.bind(radio);
+  const reply = radio._reply.bind(radio);
+  let lose = false;
+  radio._handle = (buf, p) => {
+    const hit = left > 0 && buf[4] === 0x1c && buf.length === 8 && buf[6] === (on ? 1 : 0);
+    if (hit) left -= 1;
+    if (hit && commands) return;
+    lose = hit;
+    handle(buf, p);
+    lose = false;
+  };
+  radio._reply = (...a) => { if (!lose) reply(...a); };
+}
+
+test('a lost command or answer never leaves the radio transmitting', async () => {
+  for (const loss of [{ commands: true, on: false }, { on: false }, { on: true }]) {
+    const radio = new FakeIc7300();
+    lossy(radio, loss);
+    const rig = new IcomRig({ path: 'FAKE', pollMs: 60000, timeoutMs: 40, openPort: async () => radio.port() });
+    await rig.open();
+    const on = await rig.ptt(true);
+    assert.equal(on, !loss.on, 'no answer to transmit counts as refused');
+    if (on) assert.equal(await rig.ptt(false), true);
+    assert.equal(radio.transmitting, false);
+    assert.equal(rig.transmitting, false);
+    await rig.close();
+  }
+});
+
+test('keeps trying to unkey a radio that stopped answering, and says so', async () => {
+  const radio = new FakeIc7300();
+  const rig = new IcomRig({ path: 'FAKE', pollMs: 60000, timeoutMs: 20, openPort: async () => radio.port() });
+  await rig.open();
+  await rig.ptt(true);
+  lossy(radio, { n: 4, commands: true, on: false });
+  assert.equal(await rig.ptt(false), false);
+  assert.equal(rig.transmitting, true, 'still counts as transmitting, so Stop tries again');
+  assert.match(rig.state.error, /may still be transmitting/);
+  await rig.poll();
+  assert.equal(radio.transmitting, false);
+  assert.equal(rig.transmitting, false);
+  assert.equal(rig.state.error, null);
+  await rig.close();
+});
+
+test('a new message is not cut off by the end of the last one', async () => {
+  const radio = new FakeIc7300();
+  const rig = new IcomRig({ path: 'FAKE', pollMs: 60000, timeoutMs: 30, openPort: async () => radio.port() });
+  await rig.open();
+  await rig.ptt(true);
+  lossy(radio, { on: false, commands: true });
+  const off = rig.ptt(false);
+  assert.equal(await rig.ptt(true), true);
+  await off;
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(radio.transmitting, true);
+  await rig.close();
+  assert.equal(radio.transmitting, false);
+});

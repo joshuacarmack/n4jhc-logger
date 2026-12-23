@@ -1,6 +1,9 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { LogStore, ValidationError } = require('../src/core/log-store');
 
 function store(start = Date.parse('2026-06-27T18:00:00Z')) {
@@ -112,4 +115,42 @@ test('shared settings: the newest version wins on every station', () => {
   assert.equal(b.applyShared('event', a.sharedSnapshot().event), false);
   assert.equal(a.getShared('event').call, 'W4XXX');
   assert.equal(LogStore.revOf('001797724550933.0004.abc'), 1797724550933004);
+});
+
+test('edits and shared settings still win after a restart with a slow clock', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'n4jhc-')), 'log.sqlite');
+  const t = Date.parse('2027-01-23T18:00:00Z');
+  const input = { call: 'W1AW', class: '3A', section: 'CT', band: '20m', mode: 'CW' };
+  let s = new LogStore(file, { now: () => t });
+  const a = s.logQso(input);
+  const b = s.logQso({ ...input, call: 'K1ABC' });
+  const v = s.setShared('event', { x: 1 }).version;
+  s.close();
+  s = new LogStore(file, { now: () => t - 3600000 });
+  assert.equal(s.updateQso(a.id, { section: 'EMA' }).section, 'EMA');
+  s.deleteQso(b.id);
+  assert.ok(s.getQso(b.id).deleted);
+  assert.ok(s.setShared('event', { x: 2 }).version > v);
+  s.close();
+});
+
+test('a change made right after a peer\'s in the same millisecond is newer', () => {
+  const s = new LogStore(':memory:', { now: () => 1000 });
+  s.applyShared('event', { value: 1, version: '000000000002000.0007.zzzz' });
+  assert.ok(s.setShared('event', 2).version > '000000000002000.0007.zzzz');
+  s.close();
+});
+
+test('corrects the time and operator of a contact', () => {
+  const s = new LogStore(':memory:', { now: () => Date.parse('2027-01-23T18:05:42Z') });
+  const q = s.logQso({ call: 'W1AW', class: '3A', section: 'CT', band: '20m', mode: 'CW' }, { operator: 'N4JHC' });
+  assert.equal(s.updateQso(q.id, { time_utc: '2027-01-23 18:05' }).ts, q.ts, 'unchanged minute keeps its seconds');
+  const e = s.updateQso(q.id, { time_utc: '2027-01-23 1735', operator: 'k4abc' });
+  assert.equal(e.ts, '2027-01-23T17:35:00.000Z');
+  assert.equal(e.ts_epoch, Date.parse(e.ts));
+  assert.equal(e.operator, 'K4ABC');
+  for (const bad of ['', '18:05', '2027-02-31 10:00', '2027-01-23 25:00']) {
+    assert.throws(() => s.updateQso(q.id, { time_utc: bad }), (err) => err.field === 'time');
+  }
+  s.close();
 });

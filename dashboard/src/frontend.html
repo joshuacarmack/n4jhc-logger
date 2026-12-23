@@ -759,7 +759,9 @@ async function fetchStats() {
 }
 
 fetchStats();
-setInterval(fetchStats, 10000);
+// A page nobody is looking at doesn't ask; it catches up when it is shown again.
+setInterval(function() { if (!document.hidden) fetchStats(); }, 10000);
+document.addEventListener('visibilitychange', function() { if (!document.hidden) fetchStats(); });
 </script>
 <script src="/vendor/leaflet/leaflet.js"></script>
 <script>

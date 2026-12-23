@@ -15,6 +15,7 @@ const civ = require('./civ');
 const { SerialRig, listPorts } = require('./serial-rig');
 
 const CONTROLLER = 0xe0;
+const UNKEY_TRIES = 3;
 
 class IcomRig extends SerialRig {
   constructor({ baudRate = 19200, address = 0x94, ...options }) {
@@ -51,6 +52,7 @@ class IcomRig extends SerialRig {
   // ---- what the logger uses ----
   async poll() {
     if (!this.port || this.queue.length > 2) return;
+    if (this.unkeyDue) { this.unkeyDue = false; if (!(await this.ptt(false))) return; }
     const fr = await this._command(civ.CMD.READ_FREQ);
     if (fr && fr.data) this._set({ freqHz: civ.decodeFreq(fr.data), error: null });
     const md = await this._command(civ.CMD.READ_MODE);
@@ -108,11 +110,39 @@ class IcomRig extends SerialRig {
   // Transmit on or off. For phone audio from the computer the IC-7300 needs
   // Menu › Set › Connectors › MOD Input › DATA OFF MOD set to USB (or MIC,USB).
   async ptt(on) {
+    const run = this.pttRun = (this.pttRun || 0) + 1;
+    if (!on) return this._unkey(run);
     // Counts as transmitting from the moment it's asked to, in case we close before it answers.
-    if (on) this.transmitting = true;
-    const r = await this._command(civ.CMD.PTT, 0x00, [on ? 0x01 : 0x00]);
-    this.transmitting = Boolean(on && r && r.ok);
-    return Boolean(r && r.ok);
+    this.transmitting = true;
+    const r = await this._command(civ.CMD.PTT, 0x00, [0x01]);
+    if (r && r.ok) return true;
+    // No clear yes: it may still have heard us, so make sure it isn't transmitting.
+    if (run === this.pttRun) await this._unkey(run);
+    return false;
+  }
+
+  // Back to receive. A command or its answer can get lost (RF gets into USB
+  // cables), so ask until the radio itself says it has stopped. Until then
+  // `transmitting` stays true, so Stop, closing and every poll try again.
+  // Gives up early if transmit or receive was asked for again meanwhile.
+  async _unkey(run) {
+    for (let i = 0; i < UNKEY_TRIES && run === this.pttRun; i++) {
+      const r = await this._command(civ.CMD.PTT, 0x00, [0x00]);
+      if (!r || !r.ok) continue;
+      const st = await this._command(civ.CMD.PTT, 0x00);
+      if (run !== this.pttRun) return false;
+      // A radio that can't tell its state (refuses the question) is taken at its word.
+      if (st && (st.data ? st.data[st.data.length - 1] === 0x00 : !st.ok)) {
+        this.transmitting = false;
+        this.unkeyDue = false;
+        return true;
+      }
+    }
+    if (run === this.pttRun) {
+      this.unkeyDue = this.transmitting;
+      if (this.unkeyDue) this._set({ error: 'The radio may still be transmitting. Still trying to stop it; if it stays keyed, turn it off.' });
+    }
+    return false;
   }
 }
 

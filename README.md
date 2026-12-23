@@ -159,7 +159,7 @@ The log is a SQLite file in the app's data folder (`%APPDATA%\n4jhc-logger` on W
 | Enter (CW, radio connected) | Enter sends messages: empty call box sends CQ; a partial call with `?` (like `K4?`) sends it as typed, then the `?` is cleared from the box (the `?` button left of the call box does the same with a click); a call sends their call and our exchange and jumps to Class; a full exchange logs and sends TU. Turn off on the Keyer tab. |
 | `//` or F12 | Park the call being typed |
 | Alt+1 to Alt+9 | Recall a parked call (what you were typing gets parked) |
-| Click a log row | Edit that QSO (the Find box above the log searches the whole log); edits and deletes reach every station |
+| Click a log row | Edit that QSO, including its time (UTC) and operator (the Find box above the log searches the whole log); edits and deletes reach every station |
 | Ctrl+O (Cmd+O on Mac) | Operator menu; then 1 to 9 picks an operator, Esc closes |
 | Type a frequency in kHz | Picks the band and warns if the frequency is outside the operator's privileges or the mode's segment |
 

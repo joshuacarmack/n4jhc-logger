@@ -74,6 +74,20 @@ class ValidationError extends Error {
   }
 }
 
+// A corrected contact time as typed, "2027-01-23 18:05" UTC, to milliseconds.
+// The minute it already had keeps its seconds.
+function parseUtcTime(text, current) {
+  const m = /^(\d{4})-(\d{1,2})-(\d{1,2})[ T]+(\d{1,2}):?(\d{2})\s*Z?$/i.exec(String(text || '').trim());
+  const [y, mo, d, h, mi] = m ? m.slice(1).map(Number) : [];
+  const ms = m ? Date.UTC(y, mo - 1, d, h, mi) : NaN;
+  const back = new Date(ms);
+  // Date.UTC rolls 31 February into March; a real time comes back unchanged.
+  if (!m || back.getUTCMonth() !== mo - 1 || back.getUTCDate() !== d || back.getUTCHours() !== h || back.getUTCMinutes() !== mi) {
+    throw new ValidationError('time', 'Time should look like 2027-01-23 18:05 (UTC)');
+  }
+  return ms === Math.floor(current / 60000) * 60000 ? current : ms;
+}
+
 class LogStore {
   // file: path to the SQLite file, or ':memory:'. now: clock, swappable in tests.
   constructor(file, { now = () => Date.now() } = {}) {
@@ -95,6 +109,11 @@ class LogStore {
     }
     this._lastMs = 0;
     this._counter = 0;
+    // Carry on from the newest version already here, so a change made after a
+    // restart with a slow clock still counts as newer than what it changes.
+    const newest = this.db.prepare('SELECT MAX(version) AS v FROM changes').get();
+    if (newest && newest.v) this._observeVersion(newest.v);
+    for (const rec of Object.values(this.sharedSnapshot())) if (rec && rec.version) this._observeVersion(rec.version);
   }
 
   // Added with general logging. A station that synced such contacts while still on
@@ -185,8 +204,10 @@ class LogStore {
   }
 
   _observeVersion(version) {
-    const ms = Number(String(version).split('.')[0]);
-    if (Number.isFinite(ms) && ms > this._lastMs) { this._lastMs = ms; this._counter = 0; }
+    const [ms, counter] = String(version).split('.').map(Number);
+    if (!Number.isFinite(ms) || ms < this._lastMs) return;
+    this._counter = Math.max(ms > this._lastMs ? 0 : this._counter, counter || 0);
+    this._lastMs = ms;
   }
 
   _nextSeq() {
@@ -284,6 +305,7 @@ class LogStore {
     const cur = this.getQso(id);
     if (!cur || cur.deleted) throw new ValidationError('id', 'That QSO no longer exists');
     const merged = { ...cur, ...patch };
+    if (patch.time_utc !== undefined) merged.ts_epoch = parseUtcTime(patch.time_utc, cur.ts_epoch);
     const q = this.normalizeInput({ ...merged, ts_epoch: merged.ts_epoch }, station);
     // Keep who logged it originally.
     q.station_id = cur.station_id;
