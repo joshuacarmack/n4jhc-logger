@@ -115,7 +115,7 @@ The **CW reader** tab turns the CW the radio receives into text. It listens to t
 
 - On the radio: Menu › Set › Connectors › ACC/USB Output Select **AF** (the default). Set **CW pitch** in the tab to match the radio, 600 Hz unless you changed it.
 - It covers what the radio is receiving, not the whole band: about 1.2 kHz with the IC-7300's default FIL1 in CW.
-- **Wide scan** (IC-7300) covers more and lists who is calling CQ, with a click to tune there. Over CI-V the logger sets ACC/USB Output Select to **IF** and the mode to AM FIL1 (9 kHz) or FM FIL1 (15 kHz), reads the 12 kHz IF signal, and puts the settings back afterwards. It can't send while scanning. Icom doesn't say which way round the IF signal runs, so the first scan tunes 250 Hz up and back to find out. Not yet tried on a real radio.
+- **Wide scan** (IC-7300) covers more and lists who is calling CQ, with a click to tune there. Over CI-V the logger sets ACC/USB Output Select to **IF** and the mode to AM FIL1 (9 kHz) or FM FIL1 (15 kHz), reads the 12 kHz IF signal, and puts the settings back afterwards. It can't send while scanning. Checked on a real IC-7300 with a dummy load: the IF signal is centered on 12 kHz and not flipped, 9.4 kHz wide in AM and 14.5 kHz in FM. **Frequencies wrong?** measures the direction again by tuning 250 Hz up and back. Not yet tried with an antenna.
 - The frequency shown assumes the radio's normal CW side (LSB on Icom, USB on Kenwood).
 - It pauses while the logger sends. It never sends and never logs by itself: Field Day rules don't allow fully automated contacts.
 - Not yet tried on a real radio.

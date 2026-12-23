@@ -66,6 +66,7 @@ class IcomRig extends SerialRig {
     if (md && md.data) this._set({ mode: civ.RIG_MODES[md.data[0]] || null });
     // Someone picked another mode on the radio itself: leave it there, but give the audio back.
     if (this.scan && this.scan.ready && md && md.data && md.data[0] !== this.scan.mode) await this.endScan({ keepMode: true }).catch(() => {});
+    if (this.scan && this.scan.ready) await this._checkNotch();
     if (!fr && !md && this.state.connected) this._set({ error: 'Radio not answering. Check CI-V address and baud rate.' });
   }
 
@@ -160,11 +161,22 @@ class IcomRig extends SerialRig {
       await this._insist(civ.CMD.SET_MODE, null, [mode, 0x01], `${kind} mode`);
       scan.ready = true;
       this._set({ scan: { kind, ready: true } });
+      await this._checkNotch();
     } catch (err) {
       if (scan.before) await this.endScan().catch(() => {});
       else this.scan = null;
       throw err;
     }
+  }
+
+  // The manual notch cuts a hole in the AM scan, and in CW it removes the very
+  // tone a clicked station lands on. It's the operator's to turn off, so only tell.
+  async _checkNotch() {
+    const { scan } = this;
+    const r = await this._command(civ.CMD.FUNC, 0x48);
+    if (!r || !r.data || this.scan !== scan || !this.state.scan) return;
+    const notch = r.data[r.data.length - 1] === 0x01;
+    if (notch !== Boolean(this.state.scan.notch)) this._set({ scan: { ...this.state.scan, notch } });
   }
 
   // Back to how the radio was, on `freqHz` if given. If the radio doesn't take

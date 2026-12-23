@@ -216,3 +216,18 @@ test('wide scan: after a crash, puts back only what the scan left behind', async
   assert.equal(radio.mode, 0x01);
   await rig.close();
 });
+
+test('a scan reports the manual notch, and notices when it is turned off', async () => {
+  const radio = new FakeIc7300();
+  radio.notch = 0x01;
+  const rig = new IcomRig({ path: 'FAKE', pollMs: 60000, openPort: async () => radio.port() });
+  await rig.open();
+  await rig.startScan('AM');
+  assert.equal(rig.state.scan.notch, true);
+  radio.notch = 0x00;
+  await rig.poll();
+  assert.equal(rig.state.scan.notch, false);
+  await rig.endScan();
+  assert.equal(rig.state.scan, null);
+  await rig.close();
+});

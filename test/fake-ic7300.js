@@ -19,6 +19,7 @@ class FakeIc7300 extends EventEmitter {
     this.transmitting = false;
     this.filter = 0x02;
     this.usbOutput = 0x00; // 00 AF, 01 IF
+    this.notch = 0x00; // manual notch
     this.refuseFor = 0; // answer this many setting commands with "no"
   }
 
@@ -61,6 +62,7 @@ class FakeIc7300 extends EventEmitter {
           if (f.data.length > 1) { this.transmitting = f.data[1] === 0x01; this.ptt.push(this.transmitting); this._reply(p, civ.OK); } else this._reply(p, 0x1c, 0x00, [this.transmitting ? 1 : 0]);
           break;
         case 0x16:
+          if (f.data[0] === 0x48 && f.data.length === 1) { this._reply(p, 0x16, 0x48, [this.notch]); break; }
           if (f.data[0] !== 0x47) { this._reply(p, civ.NG); break; }
           if (f.data.length > 1) { this.breakIn = f.data[1]; this._reply(p, civ.OK); } else this._reply(p, 0x16, 0x47, [this.breakIn]);
           break;
