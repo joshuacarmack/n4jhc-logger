@@ -4,6 +4,8 @@
 // Frame: FE FE <to> <from> <cmd> [sub] [data...] FD
 // References: IC-7300 CI-V command table (commands 03, 04, 14 0C, 17, 28).
 
+const { MORSE } = require('../core/morse');
+
 const PRE = 0xfe;
 const END = 0xfd;
 const OK = 0xfb;
@@ -98,17 +100,8 @@ function cwChunks(text, size = 30) {
   return chunks;
 }
 
-// Morse code, for working out how long text takes to send. Dot = 1 unit,
-// dash = 3, gap inside a character 1, between characters 3, between words 7.
-const MORSE = {
-  A: '.-', B: '-...', C: '-.-.', D: '-..', E: '.', F: '..-.', G: '--.', H: '....', I: '..', J: '.---',
-  K: '-.-', L: '.-..', M: '--', N: '-.', O: '---', P: '.--.', Q: '--.-', R: '.-.', S: '...', T: '-',
-  U: '..-', V: '...-', W: '.--', X: '-..-', Y: '-.--', Z: '--..',
-  0: '-----', 1: '.----', 2: '..---', 3: '...--', 4: '....-', 5: '.....', 6: '-....', 7: '--...', 8: '---..', 9: '----.',
-  '/': '-..-.', '?': '..--..', '.': '.-.-.-', ',': '--..--', '-': '-....-', ':': '---...', "'": '.----.',
-  '(': '-.--.', ')': '-.--.-', '=': '-...-', '+': '.-.-.', '"': '.-..-.', '@': '.--.-.',
-};
-
+// Sending times: dot = 1 unit, dash = 3, gap inside a character 1, between
+// characters 3, between words 7.
 function charUnits(c) {
   const code = MORSE[c];
   if (!code) return 0;

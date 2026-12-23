@@ -16,6 +16,11 @@ bump `version` in package.json to match, and run the release workflow.
 - Fixed: picking a band could jump back to the old one when a frequency from that band was still in the kHz box. The old frequency is now cleared.
 - You can correct a contact's time and operator: click the contact and change **Time (UTC)** or **Operator**. The change reaches every station and shows in the edit history.
 - Public dashboard: a logger left on another event can no longer switch the board to it. The board shows the event picked last in Setup. The logger also uploads far less when nothing has changed.
+- New CW reader: the logger can read Morse code from the radio's receive audio and show it as text. Turn it on in the new **CW reader** tab. With an IC-7300 it uses the same USB cable, nothing else to buy. It works out each station's speed by itself and needs no internet.
+  - A line under the entry boxes shows what the station you're tuned to is sending. Click a call, or a class and section, to put it in the entry line.
+  - The tab shows every CW signal inside the radio's filter at once, with its frequency and speed, and marks each call new or dupe. **Calls heard** keeps the last 15 minutes. A wider CW filter on the radio shows more stations. It can't see the whole band, only what the radio is receiving.
+  - It never sends and never logs by itself. Computers misread weak or crowded signals, so check by ear before you log.
+  - Not yet tried on a real radio. On a Mac, say yes when it asks to use the microphone: that is how it hears the radio.
 
 ## 0.1.13 - 2026-12-22
 

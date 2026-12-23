@@ -109,6 +109,16 @@ Every station also serves a read-only admin page on **TCP 47813**: every compute
 4. The **Keyer** tab shows all eight messages as big buttons with exactly what each will send (CW text with the call filled in, or the voice memory number), plus Stop, keyer speed and a box for any CW text. F1 to F8 send the same messages from anywhere. In CW the radio's own keyer sends the text (CQ, exchange, TU, and so on; `{MYCALL}` `{MYCLASS}` `{MYSECT}` `{CALL}` `{OP}` fill in). In phone, F*n* plays the radio's voice memory T*n*: record them first on the radio's VOICE screen (MENU › VOICE, in SSB mode). Esc stops sending; PgUp and PgDn change the keyer speed.
 5. **Synthesized voice (no recording):** Setup › Radio › Phone messages › **Synthesized voice**. The logger speaks each message's *Spoken* text with the computer's built-in text to speech (Windows voices, or macOS `say`; works offline), spells calls phonetically ("Whiskey Four Tango Romeo Charlie"), says the section by name, keys the radio over CI-V and plays the sound into the IC-7300's USB audio. On the radio: Menu › Set › Connectors › MOD Input › **DATA OFF MOD: MIC,USB** (or USB) and USB MOD Level about 50%. Pick the radio's sound device (**USB Audio CODEC** on Windows) in the same setup. For a voice that sounds like a person, download one of the **Natural voices** listed there (Piper neural voices run by sherpa-onnx on the computer; about 67 MB each, once per station, then offline). With synthesized voice on, "Enter sends messages" works in phone too, and the Keyer tab has a box to say any text. Messages are shared by every station and edited in Setup (password).
 
+### CW reader
+
+The **CW reader** tab turns the CW the radio receives into text. It listens to the radio's receive audio (the IC-7300 sends it over the same USB cable; pick **USB Audio CODEC** if it isn't found by itself), finds every CW signal inside the radio's filter, and reads each one at its own speed, 9 to 48 WPM. The station at the radio's CW pitch also shows in a line under the entry boxes. Click a call, or a class and section, to put it in the entry line. Each call is marked new or dupe, and calls heard twice, or after CQ or DE, stay listed for 15 minutes.
+
+- On the radio: Menu › Set › Connectors › ACC/USB Output Select **AF** (the default). Set **CW pitch** in the tab to match the radio, 600 Hz unless you changed it.
+- It covers what the radio is receiving, not the whole band: about 1.2 kHz with the IC-7300's default FIL1 in CW. Seeing a whole band needs a separate SDR receiver.
+- The frequency shown assumes the radio's normal CW side (LSB on Icom, USB on Kenwood).
+- It pauses while the logger sends. It never sends and never logs by itself: Field Day rules don't allow fully automated contacts.
+- Not yet tried on a real radio.
+
 ### Kenwood
 
 In Setup › Radio pick **Kenwood** and the port. The logger finds the speed and the model (TS-480, TS-590S, TS-590SG, TS-890S, TS-990S, TS-2000) by itself. On Windows the USB models need Kenwood's virtual COM port driver; the TS-480 and TS-2000 need a USB to RS-232 adapter and a straight cable. Close other programs that use the radio.
