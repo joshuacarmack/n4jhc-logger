@@ -138,9 +138,9 @@ function wsjtxConfig() {
 //   input  the sound device the radio's audio comes in on, by id and label
 //   pitch  the radio's CW pitch in Hz: where the tuned station is heard
 //   scanKind   receive mode for the wide scan: 'AM' (9 kHz) or 'FM' (15 kHz)
-//   ifFlipped  does the radio's IF signal run backwards? null until it has been measured
+//   ifFlipped  does the radio's IF signal run backwards? Not on a real IC-7300; null means measure it
 function cwReadConfig() {
-  return { enabled: false, inputId: '', inputLabel: '', pitch: 600, scanKind: 'AM', ifFlipped: null, ...store.getMeta('cwread', {}) };
+  return { enabled: false, inputId: '', inputLabel: '', pitch: 600, scanKind: 'AM', ifFlipped: false, ...store.getMeta('cwread', {}) };
 }
 
 // Phone messages from the computer's text to speech (this station's own):

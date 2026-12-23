@@ -10,12 +10,20 @@
 const { EventEmitter } = require('node:events');
 const civ = require('./civ');
 
-function openSerial(options) {
+// Radios can be set to transmit or key CW from the port's DTR and RTS lines, so
+// opening it must not raise them. `hupcl: false` makes Windows open with DTR
+// off (RTS already is). A Mac raises both for a moment whatever we ask, so
+// `linesOff` also lowers them once it's open.
+function openSerial({ linesOff = false, ...options }) {
   // Loaded lazily: the native module is only needed when a radio is used.
   const { SerialPort } = require('serialport');
   return new Promise((resolve, reject) => {
-    const port = new SerialPort({ ...options, autoOpen: false });
-    port.open((err) => (err ? reject(err) : resolve(port)));
+    const port = new SerialPort({ ...options, hupcl: false, autoOpen: false });
+    port.open((err) => {
+      if (err) reject(err);
+      else if (linesOff) port.set({ dtr: false, rts: false }, () => resolve(port));
+      else resolve(port);
+    });
   });
 }
 
@@ -127,4 +135,4 @@ class SerialRig extends EventEmitter {
   }
 }
 
-module.exports = { SerialRig, listPorts };
+module.exports = { openSerial, SerialRig, listPorts };

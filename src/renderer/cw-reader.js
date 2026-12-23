@@ -162,8 +162,8 @@ export class CwReader {
     for (const [k, o] of this.stations) if (now - o.at > HEARD_MS) this.stations.delete(k);
   }
 
-  // Icom doesn't say which way round its IF signal is, so measure it once: tune
-  // up a little and see which way the signals move. Then tune back.
+  // Icom doesn't say which way round its IF signal is. A real IC-7300 has it the
+  // right way, so this only runs when asked for: tune up a little and see which way the signals move. Then tune back.
   async measureDirection() {
     const a = this.audio;
     if (this.measuring || Date.now() < Math.max(this.measureAfter || 0, a.startedAt + 4000)) return;
@@ -222,7 +222,8 @@ export class CwReader {
     $('cwScan').disabled = this.scanBusy || (!scan && !can);
     $('cwScanKind').disabled = Boolean(scan) || this.scanBusy;
     if (document.activeElement !== $('cwScanKind')) $('cwScanKind').value = st.cwread.scanKind;
-    $('cwScanNote').textContent = scan ? 'The radio can\'t send and sounds different until you pick a station or stop.'
+    $('cwScanNote').textContent = scan && scan.notch ? 'The radio\'s manual notch (MN) is on and hides stations. Turn it off with the NOTCH button on the radio.'
+      : scan ? 'The radio can\'t send and sounds different until you pick a station or stop.'
       : make !== 'icom' ? 'Needs an Icom IC-7300.' : !connected ? 'Connect the radio first (Setup › Radio).' : st.station.mode !== 'CW' ? 'Set the mode to CW first.'
       : 'Finds who is calling CQ around this frequency. The logger switches the radio over and back by itself.';
     $('cwWide').classList.toggle('hidden', !scan && !this.stations.size);
@@ -275,7 +276,7 @@ export class CwReader {
       if (!rig.scan.ready) return ['Switching the radio over.', 'muted'];
       if (now - this.quietSince > 3000) return ['No wide signal from the radio. Check the input below and ACC/USB IF Output Level on the radio.', 'bad'];
       if (now - this.loudAt < 3000) return ['The wide signal is too strong and distorts. Turn down ACC/USB IF Output Level on the radio.', 'warn'];
-      if (cfg.ifFlipped === null) return [this.measuring ? 'First scan: measuring which way the signal runs. The dial moves a little and comes back.' : 'First scan: waiting for a few signals to measure frequencies with.', 'muted'];
+      if (cfg.ifFlipped === null) return [this.measuring ? 'Measuring which way the signal runs. The dial moves a little and comes back.' : 'Waiting for a few signals to measure frequencies with.', 'muted'];
       const cq = [...this.stations.values()].filter((o) => o.band === station.band && now - o.cqAt < 3 * 60000).length;
       return [`Wide scan: following ${this.signals.length} signal${this.signals.length === 1 ? '' : 's'}, ${cq} calling CQ.`, 'good'];
     }

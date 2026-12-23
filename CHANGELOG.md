@@ -8,6 +8,12 @@ To release: add your changes under **Unreleased** as you go. When releasing,
 rename that heading to the new version and date (`## 0.1.4 - 2026-12-21`),
 bump `version` in package.json to match, and run the release workflow.
 
+## Unreleased
+
+- Fixed: connecting to a radio turned on a control line (DTR) on the USB port. A radio set to transmit or key CW from that line could have gone on the air as soon as the logger connected. The logger now leaves it off.
+- The wide scan has been tried on a real IC-7300, though only without an antenna so far. Its frequencies are right, so the first scan no longer moves the dial to measure them.
+- The wide scan tells you when the radio's manual notch (MN) is on. The notch hides stations near the dial, and in CW it can silence the station you tuned to.
+
 ## 0.1.15 - 2026-12-23
 
 - New wide scan in the **CW reader** tab, for an Icom IC-7300: a list of who is calling CQ around your frequency, like the one in WSJT-X. Press **Start wide scan** and the logger reads about 9 kHz of the band at once (15 kHz with the FM setting), over the same USB cable.
