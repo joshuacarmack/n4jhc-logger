@@ -3,7 +3,7 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
-const { app, BrowserWindow, ipcMain, dialog, shell, screen, powerMonitor, powerSaveBlocker } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, screen, powerMonitor, powerSaveBlocker, systemPreferences } = require('electron');
 const { buildSummary, bonusChecklist } = require('../core/summary');
 const { buildRecap } = require('../core/recap');
 const { LABEL_SHEETS, CLOSINGS, countPrint, buildLabels, buildContactReport, buildCardList } = require('../core/qsl');
@@ -123,6 +123,13 @@ function rigConfig() {
 // WSJT-X/JTDX over UDP. Each station's own; no settings password needed.
 function wsjtxConfig() {
   return { enabled: false, port: WSJTX_PORT, group: '', follow: true, ...store.getMeta('wsjtx', {}) };
+}
+
+// The CW reader listens to the radio's receive audio (this station's own):
+//   input  the sound device the radio's audio comes in on, by id and label
+//   pitch  the radio's CW pitch in Hz: where the tuned station is heard
+function cwReadConfig() {
+  return { enabled: false, inputId: '', inputLabel: '', pitch: 600, ...store.getMeta('cwread', {}) };
 }
 
 // Phone messages from the computer's text to speech (this station's own):
@@ -353,6 +360,7 @@ function state() {
     rig: rigView(),
     voice: voiceView(),
     wsjtx: wsjtxView(),
+    cwread: cwReadConfig(),
     macros: macros(),
     control: { port: controlServer ? controlServer.port : null, token: authStatus().unlocked ? controlToken() : '' },
     auth: authStatus(),
@@ -1018,6 +1026,22 @@ function registerIpc() {
     await applyWsjtx();
     return wsjtxView();
   });
+  handle('settings:cwread', (patch) => {
+    const next = { ...cwReadConfig() };
+    if (patch.enabled !== undefined) next.enabled = Boolean(patch.enabled);
+    if (patch.inputId !== undefined) next.inputId = String(patch.inputId).slice(0, 300);
+    if (patch.inputLabel !== undefined) next.inputLabel = String(patch.inputLabel).slice(0, 300);
+    if (patch.pitch !== undefined) {
+      const pitch = Number(patch.pitch);
+      if (!(pitch >= 300 && pitch <= 1100)) throw new Error('CW pitch should be 300 to 1100 Hz');
+      next.pitch = Math.round(pitch);
+    }
+    store.setMeta('cwread', next);
+    notifyRenderer();
+    return next;
+  });
+  // macOS asks the person once before an app may listen to a sound input.
+  handle('audio:allow', async () => (process.platform === 'darwin' ? systemPreferences.askForMediaAccess('microphone') : true));
   handle('rig:wpm', async (delta) => {
     // Speed up/down is an operating control, so it is not locked.
     const cfg = rigConfig();

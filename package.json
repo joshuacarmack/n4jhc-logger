@@ -64,6 +64,11 @@
       ],
       "category": "public.app-category.utilities",
       "identity": "-",
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "The CW reader listens to your radio's USB audio to show the Morse code it receives."
+      },
       "artifactName": "N4JHC-Logger-${version}-mac.${ext}",
       "x64ArchFiles": "**/node_modules/sherpa-onnx-darwin-*/**"
     },

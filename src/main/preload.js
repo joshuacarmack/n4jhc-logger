@@ -45,6 +45,8 @@ contextBridge.exposeInMainWorld('logger', {
   rigPorts: call('rig:ports'),
   setRig: call('settings:rig'),
   setWsjtx: call('settings:wsjtx'),
+  setCwRead: call('settings:cwread'),
+  allowAudioIn: call('audio:allow'),
   onWsjtx: (fn) => ipcRenderer.on('wsjtx:event', (_e, ev) => fn(ev)),
   rigWpm: call('rig:wpm'),
   rigMacro: call('rig:macro'),

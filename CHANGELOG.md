@@ -8,6 +8,14 @@ To release: add your changes under **Unreleased** as you go. When releasing,
 rename that heading to the new version and date (`## 0.1.4 - 2026-12-21`),
 bump `version` in package.json to match, and run the release workflow.
 
+## Unreleased
+
+- New CW reader: the logger can read Morse code from the radio's receive audio and show it as text. Turn it on in the new **CW reader** tab. With an IC-7300 it uses the same USB cable, nothing else to buy. It works out each station's speed by itself and needs no internet.
+  - A line under the entry boxes shows what the station you're tuned to is sending. Click a call, or a class and section, to put it in the entry line.
+  - The tab shows every CW signal inside the radio's filter at once, with its frequency and speed, and marks each call new or dupe. **Calls heard** keeps the last 15 minutes. A wider CW filter on the radio shows more stations. It can't see the whole band, only what the radio is receiving.
+  - It never sends and never logs by itself. Computers misread weak or crowded signals, so check by ear before you log.
+  - Not yet tried on a real radio. On a Mac, say yes when it asks to use the microphone: that is how it hears the radio.
+
 ## 0.1.13 - 2026-12-22
 
 - Kenwood radios work too: TS-480, TS-590S, TS-590SG, TS-890S, TS-990S and TS-2000. In Setup › Radio pick **Kenwood** and the port, and the logger finds the model and speed by itself. Band, mode and frequency follow the radio, F1 to F8 send CW, and in phone they play the radio's voice memories or speak the message. Not yet tried on a real Kenwood, so test yours before an event.
