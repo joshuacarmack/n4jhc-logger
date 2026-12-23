@@ -8,7 +8,7 @@ To release: add your changes under **Unreleased** as you go. When releasing,
 rename that heading to the new version and date (`## 0.1.4 - 2026-12-21`),
 bump `version` in package.json to match, and run the release workflow.
 
-## Unreleased
+## 0.1.15 - 2026-12-23
 
 - New wide scan in the **CW reader** tab, for an Icom IC-7300: a list of who is calling CQ around your frequency, like the one in WSJT-X. Press **Start wide scan** and the logger reads about 9 kHz of the band at once (15 kHz with the FM setting), over the same USB cable.
   - Each station shows its frequency, speed and strength, and whether it is new or a dupe. Click one and the radio goes to it in CW with the call filled in. The list stays, so you can click the next one.

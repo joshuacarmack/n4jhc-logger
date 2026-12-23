@@ -1,6 +1,6 @@
 {
   "name": "n4jhc-logger",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "description": "Networked, offline-first ham radio logger for ARRL Field Day",
   "main": "src/main/main.js",
   "author": "N4JHC",
