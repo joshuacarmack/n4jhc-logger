@@ -27,7 +27,7 @@ class IcomRig extends SerialRig {
   }
 
   async open() {
-    await this._openPort({ baudRate: this.baudRate });
+    await this._openPort({ baudRate: this.baudRate, linesOff: true });
     this._set({ connected: true, error: null });
     this._startPolling();
   }
