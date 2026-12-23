@@ -2,7 +2,7 @@
 <html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; media-src 'self' blob:">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; worker-src 'self'; media-src 'self' blob:">
   <title>N4JHC Logger</title>
   <link rel="stylesheet" href="../../node_modules/leaflet/dist/leaflet.css">
   <link rel="stylesheet" href="styles.css">
@@ -59,6 +59,7 @@
       <div id="partials" class="hints"></div>
     </div>
     <div id="sendBar" class="sendbar hidden" aria-live="polite"></div>
+    <div id="cwStrip" class="cwstrip hidden"></div>
     <div class="rigbar" id="rigBar">
       <span id="rigStatus" class="rig-status"></span>
       <div id="macroBar" class="macro-bar"></div>
@@ -94,6 +95,7 @@
         <button data-tab="rate">Rate</button>
         <button data-tab="ops">Operators</button>
         <button data-tab="keyer">Keyer</button>
+        <button data-tab="cw">CW reader</button>
         <button data-tab="bandplan">Band plan</button>
         <button data-tab="score">Score</button>
         <button data-tab="check">Log check</button>
@@ -161,6 +163,22 @@
         <p class="k-esm"><label class="inline"><input type="checkbox" id="kEsm"> <b>Enter sends messages</b> (CW, and phone with synthesized voice; this station)</label><br>
           <span class="muted">Empty call box: Enter sends CQ (F1). A call with <b>?</b> like <span class="mono">K4?</span>: sends it as typed (F5). A call: sends their call and our exchange (F6) and jumps to Class. Exchange filled in: logs the QSO and sends TU (F3). F5 also sends a partial call with ? any time.</span></p>
         <p><button id="kEdit">Edit messages…</button> <span class="muted">Messages are shared by every station. Editing needs the settings password.</span></p>
+      </div>
+
+      <div class="tab hidden" id="tab-cw">
+        <p><label class="inline"><input type="checkbox" id="cwOn"> <b>Read CW from the radio</b> (this station)</label></p>
+        <div id="cwState" class="status"></div>
+        <h3>On the air now</h3>
+        <p class="muted small">Every CW signal inside the radio's filter, lowest pitch first. Click a call, or a class and section, to put it in the entry line. Check it by ear before you log it: a computer misreads weak or crowded signals. The reader never sends and never logs.</p>
+        <div id="cwSignals" class="cw-signals"></div>
+        <h3>Calls heard <span class="muted small">last 15 minutes on this band</span></h3>
+        <div id="cwHeard" class="cw-heard"></div>
+        <h3>Setup</h3>
+        <div class="form-grid cw-setup">
+          <label class="span2">Sound in from the radio<select id="cwInput"></select></label>
+          <label>CW pitch set on the radio (Hz)<input id="cwPitch" type="number" min="300" max="1100" step="5"></label>
+        </div>
+        <p class="muted small">The IC-7300 sends its receive audio over the same USB cable: pick the input named <b>USB Audio CODEC</b>. On the radio, Menu › Set › Connectors › <b>ACC/USB Output Select</b> should be <b>AF</b>. To see more stations at once, use the radio's widest CW filter; to help one weak station, use a narrow one. Turn off noise reduction (NR) if the text is poor.</p>
       </div>
 
       <div class="tab hidden" id="tab-bandplan">

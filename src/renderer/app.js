@@ -1,4 +1,6 @@
 // N4JHC Logger renderer. Talks to the main process only through window.logger.
+import { CwReader } from './cw-reader.js';
+
 const L = window.L;
 const api = window.logger;
 
@@ -743,6 +745,7 @@ function renderRig() {
   $('btnRigStop').classList.add('hidden'); // the sending bar has its own Stop
   $('wpmVal').textContent = r.wpm;
   $('rigBar').classList.toggle('hidden', !r.enabled);
+  cwReader.update();
   renderKeyer();
 }
 
@@ -1388,6 +1391,30 @@ function focusExchange() {
   el.focus(); el.select();
 }
 
+// The CW reader: what it needs from the rest of the window.
+const cwReader = new CwReader({
+  $, esc, setStatus,
+  getState: () => S.state,
+  sections: () => (S.static.general ? [] : allSections().map((s) => s.code)),
+  check: (callText) => call(api.checkCall(callText, S.state.station.band, 'CW')),
+  save: (patch) => call(api.setCwRead(patch)),
+  allow: () => call(api.allowAudioIn()),
+  // Clicked: into the entry line, never further. Logging and sending stay with the operator.
+  fillCall: (callText) => {
+    if (S.editing) { setStatus('Finish the edit first (Enter saves, Esc cancels)', 'warn'); return; }
+    if (F.call.value.trim().toUpperCase() !== callText) clearExchange();
+    F.call.value = callText;
+    F.call.focus();
+    F.call.dispatchEvent(new Event('input', { bubbles: true }));
+  },
+  fillExchange: (x) => {
+    if (S.editing) { setStatus('Finish the edit first (Enter saves, Esc cancels)', 'warn'); return; }
+    F.cls.value = x.class; F.section.value = x.section;
+    renderSectionHints();
+    F.section.focus();
+  },
+});
+
 // ---- wiring -------------------------------------------------------------
 function wire() {
   F.call.addEventListener('input', () => {
@@ -1588,6 +1615,7 @@ function wire() {
   $('nAdmin').addEventListener('change', guarded(async () => { await call(api.setNetwork({ adminEnabled: $('nAdmin').checked })); await refresh(); }));
   $('btnOpenAdmin').addEventListener('click', guarded(async () => { await call(api.openAdmin()); }));
   $('btnUploadNow').addEventListener('click', guarded(async () => { await call(api.uploadNow()); await refresh(); }));
+  cwReader.wire();
   api.onRig(onRigUpdate);
   api.onVoicePlay((msg) => playVoice(msg));
   api.onVoiceStop((msg) => stopVoicePlayer(msg));
