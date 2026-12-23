@@ -27,7 +27,7 @@ const S = {
 
 const F = {
   call: $('fCall'), cls: $('fClass'), section: $('fSection'),
-  band: $('fBand'), mode: $('fMode'), freq: $('fFreq'),
+  band: $('fBand'), mode: $('fMode'), freq: $('fFreq'), time: $('fTime'), op: $('fOp'),
 };
 // The exchange boxes of general and special event logs, by QSO field.
 const G = { rst_sent: $('fRstSent'), rst_rcvd: $('fRstRcvd'), name: $('fName'), qth: $('fQth'), state: $('fState'), their_parks: $('fPark'), notes: $('fNotes') };
@@ -1244,7 +1244,7 @@ async function refresh(flash) {
 // ---- entry --------------------------------------------------------------
 function clearEntry() {
   F.call.value = '';
-  for (const el of [F.call, F.cls, F.section, ...Object.values(G)]) el.classList.remove('field-error', 'dupe');
+  for (const el of [F.call, F.cls, F.section, F.time, ...Object.values(G)]) el.classList.remove('field-error', 'dupe');
   $('partials').innerHTML = ''; $('sectionHints').innerHTML = '';
   if (S.editing) {
     S.editing = null;
@@ -1321,7 +1321,7 @@ async function recallParked(slot) {
 }
 
 async function submit() {
-  for (const el of [F.call, F.cls, F.section, ...Object.values(G)]) el.classList.remove('field-error');
+  for (const el of [F.call, F.cls, F.section, F.time, ...Object.values(G)]) el.classList.remove('field-error');
   let section = F.section.value.trim();
   const hints = sectionHints(section);
   const exact = hints.find((h) => h.code === section.toUpperCase() || h.name.toUpperCase() === section.toUpperCase());
@@ -1335,7 +1335,7 @@ async function submit() {
   try {
     let q;
     if (S.editing) {
-      q = await call(api.updateQso(S.editing.id, input));
+      q = await call(api.updateQso(S.editing.id, { ...input, time_utc: F.time.value, operator: F.op.value }));
       setStatus(`Updated ${q.call}`, 'good');
     } else {
       q = await call(api.logQso(input));
@@ -1354,7 +1354,7 @@ async function submit() {
     }
     return true;
   } catch (err) {
-    const el = { call: F.call, class: F.cls, section: F.section, ...G }[err.field];
+    const el = { call: F.call, class: F.cls, section: F.section, time: F.time, ...G }[err.field];
     if (el) { el.classList.add('field-error'); el.focus(); el.select(); }
     setStatus(err.message, 'bad');
     return false;
@@ -1367,6 +1367,7 @@ function startEdit(q) {
   F.call.value = q.call; F.cls.value = q.class; F.section.value = q.section;
   for (const [k, el] of Object.entries(G)) el.value = q[k] || '';
   F.band.value = q.band; F.mode.value = q.mode; F.freq.value = q.freq_khz ?? '';
+  F.time.value = q.ts.slice(0, 16).replace('T', ' '); F.op.value = q.operator || '';
   $('entry').classList.add('editing');
   $('btnLog').textContent = 'Save';
   $('btnCancelEdit').classList.remove('hidden');
@@ -1398,6 +1399,13 @@ function wire() {
   let freqTimer;
   F.freq.addEventListener('input', () => { clearTimeout(freqTimer); freqTimer = setTimeout(() => checkFreq().catch(() => {}), 250); });
   F.band.addEventListener('change', async () => {
+    // A frequency left over from another band goes, or it would pull the band back.
+    clearTimeout(freqTimer);
+    const khz = F.freq.value.trim();
+    if (khz) {
+      const res = await call(api.checkFreq(Number(khz), F.band.value, modeGroup(F.mode.value)));
+      if (res.band !== F.band.value && F.freq.value.trim() === khz) F.freq.value = '';
+    }
     if (!S.editing) await call(api.setStation({ band: F.band.value }));
     S.bpBand = null;
     scheduleCheck(); await refresh(); checkFreq();

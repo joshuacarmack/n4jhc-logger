@@ -12,6 +12,8 @@ const { rulesFor, eventIdFor, isGeneral, isPublic } = require('../core/rules');
 const BATCH = 450; // the Worker takes at most 500 events per request
 const MIN_DELAY = 10 * 1000;
 const MAX_DELAY = 2 * 60 * 1000;
+const HEARTBEAT_MS = 2 * 60 * 1000; // the dashboard shows a station as live for 5 minutes
+const EVENT_AGAIN_MS = 10 * 60 * 1000;
 
 function dashTs(iso) {
   return iso.slice(0, 19).replace('T', ' ');
@@ -28,6 +30,7 @@ class Uploader {
     this.timer = null;
     this.delay = MIN_DELAY;
     this.running = false;
+    this.last = {}; // the event settings and heartbeat last sent, and when
     this.status = { state: 'off', lastOk: null, lastError: null, pending: 0, sent: 0 };
   }
 
@@ -54,9 +57,9 @@ class Uploader {
     return this.store.getMeta('upload_state', { vector: {}, sentDupe: {}, target: '' });
   }
 
-  // Build the next batch: event settings, this station's heartbeat, then every
-  // QSO changed since the last confirmed upload, plus any QSO whose dupe flag
-  // has changed since it was sent (e.g. after two split networks met).
+  // Build the next batch: event settings and this station's heartbeat
+  // when they changed or are due again, then every QSO changed since the last confirmed
+  // upload, plus any QSO whose dupe flag has changed since it was sent (e.g. after two split networks met).
   buildBatch() {
     const cfg = this.getConfig();
     let st = this._state();
@@ -71,13 +74,23 @@ class Uploader {
     const wfd = rules.scoring === 'objectives';
     // The dashboard scores sum(points) x power_mult + bonus. For Winter Field Day
     // power_mult carries (objective multipliers + 1) and bonus is 0.
-    const evOut = { id: eventId, contest: rules.contest, contest_name: rules.name, call: cfg.event.call, gota_call: wfd ? '' : (cfg.event.gotaCall || ''), class: cfg.event.class, section: cfg.event.section, power_mult: wfd ? score.multiplier : power.multiplier, bonus: score.bonus + score.gotaBonus, gota_bonus: score.gotaBonus, bonus_lines: (score.bonusLines || []).map((l) => ({ label: l.label, points: l.points })), club: cfg.event.club || '' };
+    // chosen: when this event was picked; the newest pick is the one the public board shows.
+    const evOut = { id: eventId, chosen: cfg.chosen || 0, contest: rules.contest, contest_name: rules.name, call: cfg.event.call, gota_call: wfd ? '' : (cfg.event.gotaCall || ''), class: cfg.event.class, section: cfg.event.section, power_mult: wfd ? score.multiplier : power.multiplier, bonus: score.bonus + score.gotaBonus, gota_bonus: score.gotaBonus, bonus_lines: (score.bonusLines || []).map((l) => ({ label: l.label, points: l.points })), club: cfg.event.club || '' };
     if (wfd) Object.assign(evOut, { om: score.om, objective_lines: (score.objectiveLines || []).map((l) => ({ label: l.label, om: l.om })) });
     const banned = new Set(rules.bannedModes || []);
-    const events = [
-      { op: 'event', event: evOut },
-      { op: 'station', station: { id: this.store.stationId, event: eventId, name: cfg.station.name || '', operator: cfg.station.operator || '', band: cfg.station.band, mode: cfg.station.mode, role: cfg.station.role } },
-    ];
+    const events = [];
+    const sent = { ...this.last };
+    const t = this.now();
+    const sendIfDue = (op, body, every) => {
+      const text = JSON.stringify([target, body]);
+      const was = this.last[op];
+      if (was && was.text === text && t - was.at < every && t >= was.at) return;
+      events.push({ op, [op]: body });
+      sent[op] = { text, at: t };
+    };
+    sendIfDue('event', evOut, EVENT_AGAIN_MS);
+    sendIfDue('station', { id: this.store.stationId, event: eventId, name: cfg.station.name || '', operator: cfg.station.operator || '', band: cfg.station.band, mode: cfg.station.mode, role: cfg.station.role }, HEARTBEAT_MS);
+    const settings = events.length;
 
     const all = this.store.allQsos({ includeDeleted: true });
     const live = all.filter((q) => !q.deleted);
@@ -126,7 +139,7 @@ class Uploader {
       sentDupe[q.id] = isDupe;
     }
     const pending = this.store.changesSince(vector, 1).length;
-    return { events, next: { vector, sentDupe, target }, qsoEvents: events.length - 2, more: pending > 0 };
+    return { events, next: { vector, sentDupe, target }, sent, qsoEvents: events.length - settings, more: pending > 0 };
   }
 
   async tick() {
@@ -142,6 +155,7 @@ class Uploader {
     try {
       for (let i = 0; i < 20; i++) {
         const batch = this.buildBatch();
+        if (!batch.events.length) { this.store.setMeta('upload_state', batch.next); if (batch.more) continue; break; } // nothing new
         const res = await this.fetch(cfg.url.replace(/\/+$/, '') + '/ingest', {
           method: 'POST',
           headers: { 'content-type': 'application/json', authorization: `Bearer ${cfg.secret}` },
@@ -152,6 +166,7 @@ class Uploader {
           const text = await res.text().catch(() => '');
           throw new Error(res.status === 401 ? 'Dashboard refused the ingest secret' : `Dashboard answered HTTP ${res.status} ${text.slice(0, 120)}`);
         }
+        this.last = batch.sent;
         this.store.setMeta('upload_state', batch.next);
         this.status = { ...this.status, state: 'ok', lastOk: this.now(), lastError: null, sent: this.status.sent + batch.qsoEvents };
         if (!batch.more) break;

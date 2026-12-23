@@ -42,9 +42,9 @@ test('sends event, station and QSOs in the dashboard format', async () => {
   assert.equal(b.qso.points, 2);
   assert.ok(Number.isSafeInteger(a.qso.rev) && b.qso.rev > a.qso.rev);
   assert.equal(up.status.state, 'ok');
-  // Nothing new: only event and station go next time.
+  // Nothing new: nothing is sent.
   await up.tick();
-  assert.equal(posts[1].body.events.length, 2);
+  assert.equal(posts.length, 1);
 });
 
 test('keeps its queue through an outage and sends deletes with a higher rev', async () => {
@@ -90,4 +90,26 @@ test('does nothing until a URL and secret are set', async () => {
   await up.tick();
   assert.equal(posts.length, 0);
   assert.equal(up.status.state, 'off');
+});
+
+test('repeats the heartbeat and event settings only when due or changed', async () => {
+  const { up, posts, cfg, setFail } = setup();
+  let t = 1000000;
+  up.now = () => t;
+  const ops = () => posts.at(-1).body.events.map((e) => e.op);
+  cfg.chosen = 123;
+  await up.tick();
+  assert.equal(posts[0].body.events[0].event.chosen, 123);
+  t += 60000; await up.tick();
+  assert.equal(posts.length, 1);
+  cfg.station = { ...cfg.station, band: '40m' };
+  setFail(true); await up.tick(); // not counted as sent
+  setFail(false); await up.tick();
+  assert.deepEqual([posts.length, ops()], [3, ['station']]);
+  t += 2 * 60000; await up.tick();
+  assert.deepEqual([posts.length, ops()], [4, ['station']]);
+  t += 10 * 60000; await up.tick();
+  assert.deepEqual(ops(), ['event', 'station']);
+  cfg.event = { ...cfg.event, class: '4A' }; await up.tick();
+  assert.deepEqual(ops(), ['event']);
 });

@@ -14,10 +14,10 @@ Any station with internet may upload; every op is safe to repeat and to arrive o
 
 | op | payload | effect |
 |---|---|---|
-| `event` | `event: { id: "FD2027", call, class, section, power_mult, bonus, ... }` | Sets the current event and its scoring settings. Send on startup and when settings change. |
+| `event` | `event: { id: "FD2027", call, class, section, power_mult, bonus, ... }` | Saves the event's scoring settings, and shows it on the board if `chosen` (when the event was picked, in ms) is newer than the one showing. Without `chosen` it only sets the board until a logger has sent one. Sent when settings change, and every 10 minutes. |
 | `upsert` | `qso: { id, rev, event, call, band, mode, operator, section, ts, ts_epoch, points, is_dupe, gota, station, class, freq }` | Insert or update by `id`. Applied only if `rev` is higher than stored (equal `rev` also applies unless the row is deleted). |
 | `delete` | `id, rev, event` | Tombstone. A stale upsert with lower or equal `rev` cannot bring it back; a higher `rev` can. |
-| `station` | `station: { id, operator, band, mode, ... }` | Heartbeat shown in `stats.stations`. |
+| `station` | `station: { id, operator, band, mode, ... }` | Heartbeat shown in `stats.stations`. Sent when it changes, and every 2 minutes. |
 | `radiostate` | `radio: { nr, ... }` | Legacy N1MM agent op, still accepted. |
 
 Field notes:
@@ -28,6 +28,9 @@ Field notes:
 - `ts`: UTC as `YYYY-MM-DD HH:MM:SS` (the page splits on the space). `ts_epoch`: Unix seconds.
 - `points`: QSO points (CW/digital 2, phone 1); 0 or `is_dupe: 1` for dupes.
 - `event`: optional per QSO; defaults to the current event.
+
+`/api/stats` is cached for 10 seconds per Cloudflare location (not on `*.workers.dev`), so extra viewers
+cost almost no database reads. A request with the ingest secret skips the cache.
 
 Stats count only `event = current, deleted = 0, is_dupe = 0`.
 `score = sum(points) × power_mult + bonus`, all from the `event` op.

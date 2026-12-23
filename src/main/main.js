@@ -70,6 +70,9 @@ let cpuSample = { at: 0, times: null, pct: null };
 let synth = null; // text to speech for phone messages
 let speech = null; // the synthesized message playing now: { id, done, timer, ptt }
 let speechSeq = 0;
+let speechRun = 0; // goes up with every new message and every Stop, so one still being prepared knows it is off
+let keyingRun = 0; // the message that last asked the radio to transmit
+let preparing = 0; // the run of the on-air message being prepared, 0 if none
 let prerenderTimer = null;
 
 const DEFAULT_EVENT = { contest: 'ARRL-FD', year: DEFAULT_YEAR, call: 'W4TRC', gotaCall: '', class: '1A', section: 'TN', power: 'low', club: '' };
@@ -86,6 +89,12 @@ function shared(name, fallback) {
 // special event call never touches the club's Field Day call.
 function storedEvent() {
   return { ...DEFAULT_EVENT, ...shared('event', {}) };
+}
+
+// When an event is picked. Always later than the last pick, even on a slow clock,
+// because the public board shows the newest one.
+function pickedNow() {
+  return Math.max(Date.now(), (storedEvent().chosen || 0) + 1);
 }
 
 function specialEvent(id) {
@@ -693,7 +702,7 @@ function rigView() {
     enabled: cfg.enabled, make: cfg.make, port: cfg.port, baud: cfg.baud, address: cfg.address, wpm: cfg.wpm, follow: cfg.follow, breakIn: cfg.breakIn,
     model: rigState.model || (cfg.make === 'kenwood' ? 'Kenwood' : 'IC-7300'), voiceCount: rigState.voiceCount || 8,
     connected: rigState.connected, freqKhz: rigState.freqHz ? rigState.freqHz / 1000 : null, mode: rigState.mode,
-    error: rigState.error, sending: rigState.sendingUntil > Date.now() || Boolean(speech && speech.show),
+    error: rigState.error, sending: rigState.sendingUntil > Date.now() || Boolean(speech && speech.show) || Boolean(preparing),
     // What the radio is keying, with each character's end time so the UI can follow along.
     sendQueue: [...(rigState.sendQueue || []), ...(speech && speech.show ? [{ ...speech.show, end: Math.max(speech.show.end, Date.now() + 200) }] : [])].filter((e) => e.end > Date.now()).map((e) => {
       if (e.kind === 'voice') return { ...e, label: (macros()[e.n - 1] || {}).label || '' };
@@ -727,7 +736,8 @@ function onRigState(st) {
 let fakeRadio = null;
 async function connectRig() {
   clearTimeout(rigTimer);
-  if (rig) { const old = rig; rig = null; await old.close().catch(() => {}); }
+  let keyed = false; // the link dropped before the last radio said it had stopped transmitting
+  if (rig) { const old = rig; rig = null; await old.close().catch(() => {}); keyed = Boolean(old.transmitting); }
   if (shuttingDown) return;
   const cfg = rigConfig();
   if (!cfg.enabled || !cfg.port) { rigState = { connected: false, freqHz: null, mode: null, error: null, sendingUntil: 0 }; sendRigState(); return; }
@@ -748,7 +758,9 @@ async function connectRig() {
   r.on('state', (st) => { if (rig === r) onRigState(st); });
   rig = r;
   try {
+    r.transmitting = keyed; // remembered until it has been told to stop
     await r.open();
+    if (keyed) await r.ptt(false);
     await r.setWpm(cfg.wpm);
   } catch {
     if (rig === r) onRigState(r.state);
@@ -890,12 +902,30 @@ async function speak(text, label = '', { onAir = true } = {}) {
   const cfg = voiceConfig();
   if (!synth || !synth.available) throw new Error('This computer has no text to speech');
   if (!win || win.isDestroyed()) throw new Error('The logger window is closed');
-  const clip = await synth.synthesize(text, { voice: cfg.voice, rate: cfg.rate });
-  await stopSpeech();
+  const run = ++speechRun;
+  const stopped = () => { if (run !== speechRun) throw new Error('Message stopped'); };
+  let clip;
+  preparing = onAir ? run : 0;
+  sendRigState();
+  try {
+    clip = await synth.synthesize(text, { voice: cfg.voice, rate: cfg.rate });
+    stopped();
+    await stopPlaying();
+    stopped();
+  } finally {
+    if (preparing === run) { preparing = 0; sendRigState(); }
+  }
   const useCiv = onAir && cfg.ptt === 'civ';
   if (useCiv) {
     if (!rig || !rigState.connected) throw new Error('No radio connected');
-    if (!(await rig.ptt(true))) throw new Error('The radio refused to transmit');
+    const r = rig;
+    keyingRun = run;
+    const ok = await r.ptt(true);
+    if (run !== speechRun) { // stopped meanwhile; a newer message that is already keying keeps the radio
+      if (keyingRun === run) await r.ptt(false).catch(() => {});
+      stopped();
+    }
+    if (!ok) throw new Error('The radio refused to transmit');
   }
   const id = ++speechSeq;
   let finish;
@@ -905,7 +935,7 @@ async function speak(text, label = '', { onAir = true } = {}) {
   const timer = setTimeout(() => finish({ ok: false, error: 'timeout' }), clip.durationMs + leadMs + 4000);
   speech = { id, finish, timer, ptt: useCiv };
   if (leadMs) await new Promise((r) => setTimeout(r, leadMs)); // let the radio switch to transmit
-  if (!speech || speech.id !== id) return { id, stopped: true };
+  if (!speech || speech.id !== id) throw new Error('Message stopped');
   if (onAir) speech.show = { kind: 'say', text, label, start: Date.now(), end: Date.now() + clip.durationMs };
   win.webContents.send('voice:play', { id, audio: clip.audio, sinkId: onAir ? cfg.outputId : '', sinkLabel: onAir ? cfg.outputLabel : '', volume: Math.max(0, Math.min(100, Number(cfg.volume) || 0)) / 100 });
   sendRigState();
@@ -923,7 +953,14 @@ async function endSpeech() {
   sendRigState();
 }
 
+// Stop the message playing, and any still being prepared.
 async function stopSpeech() {
+  speechRun++;
+  preparing = 0;
+  await stopPlaying();
+}
+
+async function stopPlaying() {
   const s = speech;
   if (!s) return;
   if (win && !win.isDestroyed()) win.webContents.send('voice:stop', { id: s.id });
@@ -1134,7 +1171,7 @@ function registerIpc() {
     const rec = { name: cleanEventName(name), call: cleanEventCall(call), section: '', created: Date.now() };
     const id = specialEventId(rec.name, crypto.randomBytes(3).toString('hex'));
     store.setShared(`special:${id}`, rec);
-    store.setShared('event', { ...storedEvent(), contest: 'GENERAL', special: id });
+    store.setShared('event', { ...storedEvent(), contest: 'GENERAL', special: id, chosen: pickedNow() });
     changed();
     return event();
   });
@@ -1145,7 +1182,7 @@ function registerIpc() {
     const rec = { type: 'pota', name: `POTA ${ours.join(' ')} ${new Date().toISOString().slice(0, 10)}`.slice(0, 60), call: cleanEventCall(call), section: cleanState(ourState), parks: ours, created: Date.now() };
     const id = specialEventId(`POTA ${ours[0]}`, crypto.randomBytes(3).toString('hex'));
     store.setShared(`special:${id}`, rec);
-    store.setShared('event', { ...storedEvent(), contest: 'GENERAL', special: id });
+    store.setShared('event', { ...storedEvent(), contest: 'GENERAL', special: id, chosen: pickedNow() });
     changed();
     return event();
   });
@@ -1155,7 +1192,7 @@ function registerIpc() {
     if (patch.contest === 'GENERAL') {
       const special = patch.special || GENERAL_ID;
       if (special !== GENERAL_ID && !shared(`special:${special}`, null)) throw new Error('That special event is not on this station yet');
-      store.setShared('event', { ...cur, contest: 'GENERAL', special });
+      store.setShared('event', { ...cur, contest: 'GENERAL', special, chosen: pickedNow() });
       changed();
       return event();
     }
@@ -1172,6 +1209,7 @@ function registerIpc() {
     const next = { ...cur, ...patch };
     delete next.special;
     if (patch.contest !== undefined || patch.year !== undefined) {
+      next.chosen = pickedNow();
       next.year = Number(next.year) || DEFAULT_YEAR;
       const rules = rulesFor(next);
       // Keep the class letter and power valid for the new contest.
@@ -1468,7 +1506,9 @@ app.whenReady().then(() => {
     store,
     getConfig: () => {
       const ev = event();
-      return { ...dashboard(), event: ev, station: station(), stats: buildStats(store.allQsos(), ev, claims()) };
+      // Picked before the logger kept track of when: go by the last change to the event settings.
+      const chosen = ev.chosen || Math.floor(LogStore.revOf((store.getMeta('shared:event') || {}).version || '0') / 1000);
+      return { ...dashboard(), event: ev, chosen, station: station(), stats: buildStats(store.allQsos(), ev, claims()) };
     },
   });
   uploader.start();
@@ -1515,6 +1555,7 @@ app.on('before-quit', () => {
   shuttingDown = true;
   clearInterval(backupTimer);
   if (uploader) uploader.stop();
+  speechRun++;
   if (speech) { clearTimeout(speech.timer); speech = null; }
   clearTimeout(rigTimer);
   if (rig) {
@@ -1536,6 +1577,6 @@ app.on('before-quit', () => {
 app.on('will-quit', (e) => {
   if (!unkeying) return;
   e.preventDefault();
-  const limit = new Promise((r) => setTimeout(r, 1500));
+  const limit = new Promise((r) => setTimeout(r, 3500));
   Promise.race([unkeying, limit]).then(() => { unkeying = null; app.quit(); });
 });

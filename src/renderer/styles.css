@@ -401,6 +401,12 @@ table.peers th, table.bandplan th { font-size: 11px; font-weight: 800; text-tran
 .k-btn { border-radius: var(--radius); box-shadow: var(--shadow); }
 .chip { border-width: var(--border-w); border-color: var(--line-soft); font-weight: 600; }
 
+/* Boxes that only show while a logged contact is being edited */
+.entry:not(.editing) .edit-only { display: none; }
+.entry-row .f-time input { width: 180px; font-size: 16px; }
+.entry-row .f-op input { width: 96px; font-size: 16px; }
+.entry.editing .f-call input { width: 160px; }
+
 /* General and special event logging: its own exchange fields and States tab */
 body.general .contest-only, body:not(.general) .general-only, body:not(.pota) .pota-only { display: none !important; }
 .entry-row .f-rst input { width: 78px; }

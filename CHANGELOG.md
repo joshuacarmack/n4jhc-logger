@@ -8,6 +8,15 @@ To release: add your changes under **Unreleased** as you go. When releasing,
 rename that heading to the new version and date (`## 0.1.4 - 2026-12-21`),
 bump `version` in package.json to match, and run the release workflow.
 
+## Unreleased
+
+- Fixed: an Icom radio could stay transmitting after a voice message if a command got lost on the USB cable. The logger now checks with the radio that it has stopped, keeps trying until it has, and tells you if it can't. Stop, closing the logger and plugging the cable back in all try again too. Kenwood radios also keep trying when you press Stop.
+- Fixed: Stop (or Esc) now cancels a voice message that is still being prepared. Before, it went out anyway a moment later.
+- Fixed: after restarting a computer whose clock was behind, edits and deletes of earlier contacts were ignored.
+- Fixed: picking a band could jump back to the old one when a frequency from that band was still in the kHz box. The old frequency is now cleared.
+- You can correct a contact's time and operator: click the contact and change **Time (UTC)** or **Operator**. The change reaches every station and shows in the edit history.
+- Public dashboard: a logger left on another event can no longer switch the board to it. The board shows the event picked last in Setup. The logger also uploads far less when nothing has changed.
+
 ## 0.1.13 - 2026-12-22
 
 - Kenwood radios work too: TS-480, TS-590S, TS-590SG, TS-890S, TS-990S and TS-2000. In Setup › Radio pick **Kenwood** and the port, and the logger finds the model and speed by itself. Band, mode and frequency follow the radio, F1 to F8 send CW, and in phone they play the radio's voice memories or speak the message. Not yet tried on a real Kenwood, so test yours before an event.

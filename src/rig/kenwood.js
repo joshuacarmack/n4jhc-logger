@@ -348,10 +348,12 @@ class KenwoodRig extends SerialRig {
     let r = await this._write(cmd);
     // Going back to receive matters most: ask again if it didn't answer.
     if (!on && !(r && r.ok)) r = await this._write(cmd);
-    this.transmitting = Boolean(on && r && r.ok);
+    const ok = Boolean(r && r.ok);
     // No clear yes to transmitting: it may still have heard us.
-    if (on && !this.transmitting) await this._write('RX');
-    return Boolean(r && r.ok);
+    if (on && !ok) { await this.ptt(false); return false; }
+    // Not confirmed back to receive: still counts as transmitting, so Stop and closing try again.
+    this.transmitting = on ? true : !ok;
+    return ok;
   }
 }
 

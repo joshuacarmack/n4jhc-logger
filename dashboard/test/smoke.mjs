@@ -15,7 +15,9 @@ async function ingest(events, secret = SECRET) {
   });
   return { status: r.status, body: await r.json() };
 }
-const stats = async () => (await fetch(`${URL_}/api/stats?event=${EV}`)).json();
+// With the secret, so the 10 second cache is skipped.
+const fresh = async (path) => (await fetch(URL_ + path, { headers: { Authorization: 'Bearer ' + SECRET } })).json();
+const stats = () => fresh(`/api/stats?event=${EV}`);
 // ids are unique per run, so the test also passes on a database an earlier run has used
 const qso = (id, rev, extra = {}) => ({ op: 'upsert', qso: {
   id: `${EV}-${id}`, rev, event: EV, call: 'W1AW', band: '20m', mode: 'CW', operator: 'N4JHC', section: 'CT',
@@ -74,7 +76,7 @@ const WEV = 'WFD' + EV;
 await ingest([{ op: 'event', event: { id: WEV, contest: 'WFD', contest_name: 'Winter Field Day', power_mult: 4, bonus: 0, om: 3,
                                       objective_lines: [{ label: 'Outdoor', om: 1 }, { label: 'Non-home', om: 1 }, { label: 'Satellite QSO', om: 1 }] } },
               { op: 'upsert', qso: { ...qso('w1', 1).qso, event: WEV, section: 'MX' } }]);
-const w = await (await fetch(`${URL_}/api/stats?event=${WEV}`)).json();
+const w = await fresh(`/api/stats?event=${WEV}`);
 assert.equal(w.contest, 'WFD');
 assert.equal(w.score, 2 * 4, 'WFD score = points x (om + 1)');
 assert.equal(w.objectiveLines.length, 3);
@@ -84,13 +86,29 @@ assert.equal((await fetch(URL_ + '/geo/mexico.geojson')).status, 200, 'Mexico sh
 const SEV = 'SE-' + EV;
 await ingest([{ op: 'event', event: { id: SEV, contest: 'GENERAL', contest_name: 'Race Day', call: 'W4T', power_mult: 1, bonus: 0 } },
               ...['TN', 'TN', 'France', ''].map((section, i) => ({ op: 'upsert', qso: { ...qso(`s${i}`, 1).qso, event: SEV, section, points: 0, class: '' } }))]);
-const se = await (await fetch(`${URL_}/api/stats?event=${SEV}`)).json();
+const se = await fresh(`/api/stats?event=${SEV}`);
 assert.equal(se.contest, 'GENERAL');
 assert.equal(se.contestName, 'Race Day');
 assert.equal(se.total, 4);
 assert.equal(se.score, null, 'no score');
 assert.deepEqual(se.sectionsWorked, []);
 assert.deepEqual(se.states, [{ state: 'FRANCE', count: 1 }, { state: 'TN', count: 2 }]);
+// The board shows the event picked last. A laptop left on another event, or an
+// older logger that doesn't say when it was picked, can't take it over.
+const pick = (id, chosen) => ingest([{ op: 'event', event: { id, call: 'W4TRC', power_mult: 1, bonus: 0, chosen } }]);
+const board = async () => (await fresh('/api/stats')).event;
+const t0 = Date.now() - 2;
+await pick(WEV, t0); assert.equal(await board(), WEV);
+await pick(EV, t0 - 1); assert.equal(await board(), WEV, 'picked earlier: no takeover');
+await pick(EV); assert.equal(await board(), WEV, 'older logger: no takeover');
+await pick(EV, t0 + 1); assert.equal(await board(), EV, 'picked later: the board follows');
+// Viewers share one result for a few seconds.
+const before = await (await fetch(`${URL_}/api/stats?event=${EV}`)).json();
+await ingest([qso('cache', 1)]);
+const again = await (await fetch(`${URL_}/api/stats?event=${EV}&x=1`)).json();
+assert.equal(again.updated, before.updated, 'second viewer gets the shared result');
+assert.equal((await stats()).total, before.total + 1);
+
 // put the current event back so later runs start clean
 await ingest([{ op: 'event', event: { id: EV, call: 'W4TRC', power_mult: 2, bonus: 100 } }]);
 

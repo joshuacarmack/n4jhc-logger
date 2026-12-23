@@ -6,7 +6,7 @@ const MAX_EVENTS_PER_REQUEST = 500;
 const D1_BATCH = 100;
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const { pathname } = url;
 
@@ -14,7 +14,7 @@ export default {
       return handleIngest(request, env);
     }
     if (request.method === 'GET' && pathname === '/api/stats') {
-      return handleStats(env, url);
+      return cachedStats(request, env, ctx, url);
     }
     if (request.method === 'GET' && pathname === '/api/sections') {
       return json(SECTIONS, 200, { 'Cache-Control': 'public, max-age=3600', 'Access-Control-Allow-Origin': '*' });
@@ -128,8 +128,22 @@ async function handleIngest(request, env) {
       const id = cleanEvent(e.id);
       if (!id) { skipped++; continue; }
       defaultEvent = id;
+      // The board shows the event picked most recently (`chosen`, ms), so a laptop
+      // left on another event can't take it over. Loggers from before `chosen`
+      // count as 0: they only set the board until a newer logger has.
+      const chosen = Math.max(0, Math.min(Math.floor(Number(e.chosen)) || 0, Date.now()));
       stmts.push(
-        env.DB.prepare("INSERT OR REPLACE INTO meta (k, v) VALUES ('current_event', ?)").bind(id),
+        env.DB.prepare(
+          `INSERT INTO meta (k, v)
+           SELECT 'current_event', ?1
+           WHERE (SELECT CAST(v AS INTEGER) FROM meta WHERE k = 'current_event_chosen') IS NULL
+              OR ?2 > (SELECT CAST(v AS INTEGER) FROM meta WHERE k = 'current_event_chosen')
+           ON CONFLICT(k) DO UPDATE SET v = excluded.v WHERE excluded.v <> meta.v`
+        ).bind(id, chosen),
+        env.DB.prepare(
+          `INSERT INTO meta (k, v) SELECT 'current_event_chosen', CAST(?1 AS TEXT) WHERE ?1 > 0
+           ON CONFLICT(k) DO UPDATE SET v = excluded.v WHERE CAST(excluded.v AS INTEGER) > CAST(meta.v AS INTEGER)`
+        ).bind(chosen),
         env.DB.prepare('INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)')
           .bind('event:' + id, JSON.stringify({ ...e, id, updated: new Date().toISOString() }))
       );
@@ -162,6 +176,24 @@ async function handleIngest(request, env) {
 }
 
 // ── Stats ────────────────────────────────────────────────────────────────────
+
+// Everyone looking at the board shares one result for STATS_SECONDS (per
+// Cloudflare location), so more viewers don't mean more database reads. On
+// *.workers.dev the cache does nothing and every request is worked out afresh.
+// A request with the ingest secret skips it (the smoke test).
+const STATS_SECONDS = 10;
+
+async function cachedStats(request, env, ctx, url) {
+  if (request.headers.has('Authorization') && await authorized(request, env)) return handleStats(env, url);
+  const key = new URL('/api/stats', url);
+  const event = cleanEvent(url.searchParams.get('event'));
+  if (event) key.searchParams.set('event', event);
+  const hit = await caches.default.match(key.href);
+  if (hit) return hit;
+  const res = await handleStats(env, url);
+  ctx.waitUntil(caches.default.put(key.href, res.clone()));
+  return res;
+}
 
 async function handleStats(env, url) {
   const event = cleanEvent(url.searchParams.get('event')) || (await currentEvent(env));
@@ -245,7 +277,7 @@ async function handleStats(env, url) {
   };
 
   return json(stats, 200, {
-    'Cache-Control': 'public, s-maxage=5',
+    'Cache-Control': `public, max-age=0, s-maxage=${STATS_SECONDS}`,
     'Access-Control-Allow-Origin': '*',
   });
 }
