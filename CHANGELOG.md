@@ -8,6 +8,15 @@ To release: add your changes under **Unreleased** as you go. When releasing,
 rename that heading to the new version and date (`## 0.1.4 - 2026-12-21`),
 bump `version` in package.json to match, and run the release workflow.
 
+## 0.1.15 - 2026-12-23
+
+- New wide scan in the **CW reader** tab, for an Icom IC-7300: a list of who is calling CQ around your frequency, like the one in WSJT-X. Press **Start wide scan** and the logger reads about 9 kHz of the band at once (15 kHz with the FM setting), over the same USB cable.
+  - Each station shows its frequency, speed and strength, and whether it is new or a dupe. Click one and the radio goes to it in CW with the call filled in. The list stays, so you can click the next one.
+  - While it scans, the radio is in AM or FM. It sounds different and the logger won't send. The logger puts the mode, filter and USB setting back when you click a station, stop the scan or close the logger.
+  - The first scan takes a few seconds longer: the dial moves a little and comes back while the logger works out frequencies.
+  - WSJT-X on the same radio can't decode while a scan is on.
+  - Not yet tried on a real radio. If clicking a station lands in the wrong place, press **Frequencies wrong?**.
+
 ## 0.1.14 - 2026-12-22
 
 - Fixed: an Icom radio could stay transmitting after a voice message if a command got lost on the USB cable. The logger now checks with the radio that it has stopped, keeps trying until it has, and tells you if it can't. Stop, closing the logger and plugging the cable back in all try again too. Kenwood radios also keep trying when you press Stop.

@@ -495,3 +495,12 @@ table.check-qsos .acts button { padding: 1px 8px; font: 600 13px system-ui, sans
 .cw-heard-one { display: inline-flex; align-items: center; gap: 6px; }
 .cw-setup { grid-template-columns: 1fr 1fr 1fr; }
 .cw-setup select, .cw-setup input { width: 100%; }
+.cw-scanbox { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 10px 0; }
+.cw-stations { display: flex; flex-direction: column; }
+.cw-station { display: flex; align-items: center; gap: 10px; padding: 4px 8px; border-bottom: 1px solid var(--line-soft); cursor: pointer; }
+.cw-station:hover { background: var(--hover); }
+.cw-station .cw-khz { flex: none; width: 84px; font-family: var(--mono); font-weight: 800; }
+.cw-station .cw-call { flex: none; min-width: 120px; text-align: left; }
+.cw-station .cw-cq { flex: none; width: 24px; font-weight: 800; color: var(--good); }
+.cw-station .cw-nums { flex: none; width: 150px; }
+.cw-station .cw-text { font-size: 13px; color: var(--muted); }

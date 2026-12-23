@@ -1400,6 +1400,7 @@ const cwReader = new CwReader({
   check: (callText) => call(api.checkCall(callText, S.state.station.band, 'CW')),
   save: (patch) => call(api.setCwRead(patch)),
   allow: () => call(api.allowAudioIn()),
+  scan: { start: () => call(api.scanStart()), stop: () => call(api.scanStop()), goto: (khz) => call(api.scanGoto(khz)), nudge: (hz) => call(api.scanNudge(hz)) },
   // Clicked: into the entry line, never further. Logging and sending stay with the operator.
   fillCall: (callText) => {
     if (S.editing) { setStatus('Finish the edit first (Enter saves, Esc cancels)', 'warn'); return; }

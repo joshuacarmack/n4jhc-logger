@@ -18,7 +18,8 @@
 (function () {
   const { MORSE } = typeof module !== 'undefined' ? require('./morse') : globalThis.CwMorse;
 
-  const RATE = 8000; // audio samples per second this expects
+  const RATE = 8000; // audio samples per second; WIDE_RATE for the radio's 12 kHz IF signal
+  const WIDE_RATE = 64000;
   const FFT = 512; // 15.6 Hz per bin
   const WINDOW = 320; // 40 ms
   const HOP = 40; // 5 ms
@@ -83,6 +84,7 @@
   const RING = 256; // frames of search state; longer than the longest dash
   const MASK = RING - 1;
   const HIST = 4096;
+  const BEAM = 25; // readings this far behind the best are not worth following
 
   // The Viterbi search at one sending speed.
   class Search {
@@ -109,12 +111,33 @@
       this.idle = 0; // score of being in a long pause
       this.idleHist = -1;
       this.start[t0 & MASK] = 0;
+      this.top = 0; // best score so far
+      // When each node last had a mark, or a gap, that was still in the running.
+      this.markAlive = new Int32Array(N).fill(-RING);
+      this.gapAlive = new Int32Array(N).fill(-RING);
     }
 
     _remember(node, endT, word, prev) {
       const i = this.hCount & (HIST - 1);
       this.hCh[i] = node; this.hEnd[i] = endT; this.hWord[i] = word; this.hPrev[i] = prev;
       return this.hCount++;
+    }
+
+    // Best score with node n's mark followed by a gap that ends now.
+    _gapAfter(n, ti, oldest) {
+      const g = this.tm.gap;
+      const row = n * RING;
+      const hi = Math.min(g.hi, oldest);
+      let best = -Infinity;
+      let from = 0;
+      for (let d = g.lo; d <= hi; d++) {
+        const s = row + ((ti - d) & MASK);
+        const v = this.mark[s] + g.cost[d - g.lo];
+        if (v > best) { best = v; from = s; }
+      }
+      this.gapHist[row + ti] = this.markHist[from];
+      if (best > this.top - BEAM) this.gapAlive[n] = this.t;
+      return best;
     }
 
     // One more frame of evidence: positive favours key down.
@@ -131,6 +154,12 @@
       for (let n = 1; n < N; n++) {
         const len = DASH[n] ? tm.dash : tm.dot;
         const p = PARENT[n];
+        const row = n * RING;
+        if (p && t - this.gapAlive[p] > len.hi) {
+          mark[row + ti] = -Infinity;
+          if (HAS_KIDS[n]) gap[row + ti] = t - this.markAlive[n] > tm.gap.hi ? -Infinity : this._gapAfter(n, ti, oldest);
+          continue;
+        }
         const hi = Math.min(len.hi, oldest);
         let best = -Infinity;
         let from = 0;
@@ -142,31 +171,20 @@
           }
           markHist[n * RING + ti] = startHist[from];
         } else {
-          const row = p * RING;
+          const from0 = p * RING;
           for (let d = len.lo; d <= hi; d++) {
             const s = (t - d) & MASK;
-            const v = gap[row + s] - cum[s] + len.cost[d - len.lo];
+            const v = gap[from0 + s] - cum[s] + len.cost[d - len.lo];
             if (v > best) { best = v; from = s; }
           }
-          markHist[n * RING + ti] = gapHist[row + from];
+          markHist[n * RING + ti] = gapHist[from0 + from];
         }
         best += c;
-        mark[n * RING + ti] = best;
+        mark[row + ti] = best;
+        if (best > this.top) this.top = best;
+        if (best > this.top - BEAM) this.markAlive[n] = t;
         if (best + CHAR_COST[n] > bestEnd) { bestEnd = best + CHAR_COST[n]; bestNode = n; }
-        if (HAS_KIDS[n]) {
-          const g = tm.gap;
-          const row = n * RING;
-          const ghi = Math.min(g.hi, oldest);
-          let gb = -Infinity;
-          let gf = 0;
-          for (let d = g.lo; d <= ghi; d++) {
-            const s = row + ((t - d) & MASK);
-            const v = mark[s] + g.cost[d - g.lo];
-            if (v > gb) { gb = v; gf = s; }
-          }
-          gap[row + ti] = gb;
-          gapHist[row + ti] = markHist[gf];
-        }
+        if (HAS_KIDS[n]) gap[row + ti] = t - this.markAlive[n] > tm.gap.hi ? -Infinity : this._gapAfter(n, ti, oldest);
       }
       end[ti] = bestEnd;
       endNode[ti] = bestNode;
@@ -290,18 +308,23 @@
   let nextId = 1;
 
   class CwDecoder {
-    // lowHz to highHz: where to look for signals in the audio.
-    constructor({ lowHz = 250, highHz = 3000, maxSignals = 12 } = {}) {
+    // lowHz to highHz: where to look for signals in the audio. `rate` is RATE
+    // times a power of two; bins and frames stay the same size at any rate.
+    constructor({ lowHz = 250, highHz = 3000, maxSignals = 12, rate = RATE } = {}) {
+      const times = rate / RATE;
+      this.window = WINDOW * times;
+      this.hop = HOP * times;
+      this.size = FFT * times;
       this.lo = Math.max(2, Math.round(lowHz / BIN_HZ));
-      this.hi = Math.min(FFT / 2 - 2, Math.round(highHz / BIN_HZ));
+      this.hi = Math.min(this.size / 2 - 2, Math.round(highHz / BIN_HZ));
       this.bins = this.hi - this.lo + 1;
       this.maxSignals = maxSignals;
-      this.fft = makeFft(FFT);
-      this.win = Float64Array.from({ length: WINDOW }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * (i + 0.5)) / WINDOW));
-      this.audio = new Float64Array(WINDOW);
+      this.fft = makeFft(this.size);
+      this.win = Float64Array.from({ length: this.window }, (_, i) => (0.5 - 0.5 * Math.cos((2 * Math.PI * (i + 0.5)) / this.window)) / times);
+      this.audio = new Float64Array(this.window);
       this.fill = 0;
-      this.re = new Float64Array(FFT);
-      this.im = new Float64Array(FFT);
+      this.re = new Float64Array(this.size);
+      this.im = new Float64Array(this.size);
       this.spec = new Float32Array(KEEP * this.bins);
       this.noise = new Float64Array(this.bins).fill(1e-12);
       this.frames = 0;
@@ -311,13 +334,13 @@
 
     // Audio samples (-1 to 1) at 8000 per second.
     push(samples) {
-      const { audio } = this;
+      const { audio, window, hop } = this;
       for (let i = 0; i < samples.length; i++) {
         audio[this.fill++] = samples[i];
-        if (this.fill === WINDOW) {
+        if (this.fill === window) {
           this._frame();
-          audio.copyWithin(0, HOP);
-          this.fill = WINDOW - HOP;
+          audio.copyWithin(0, hop);
+          this.fill = window - hop;
         }
       }
     }
@@ -325,14 +348,15 @@
     _frame() {
       const { re, im, bins, lo, noise } = this;
       re.fill(0); im.fill(0);
-      for (let i = 0; i < WINDOW; i++) re[i] = this.audio[i] * this.win[i];
+      for (let i = 0; i < this.window; i++) re[i] = this.audio[i] * this.win[i];
       this.fft(re, im);
       const row = (this.frames % KEEP) * bins;
       for (let b = 0; b < bins; b++) this.spec[row + b] = re[lo + b] ** 2 + im[lo + b] ** 2;
       // A static crash lifts every bin at once. Take that much off, so it doesn't read as dots.
       if (this.frames > FPS) {
         const rel = [];
-        for (let b = 0; b < bins; b += 3) rel.push(this.spec[row + b] / noise[b]);
+        const step = Math.max(3, Math.floor(bins / 80));
+        for (let b = 0; b < bins; b += step) rel.push(this.spec[row + b] / noise[b]);
         const lift = quantile(rel, 0.5) / 2;
         if (lift > 1) for (let b = 0; b < bins; b++) this.spec[row + b] /= lift;
       }
@@ -364,12 +388,19 @@
         }
         raw[b] = n;
       }
-      // Nothing 40 dB under the loudest signal is worth reading: it is that
-      // signal's own clicks and skirts.
-      const floor = Math.max(1e-12, 1e-4 * this._loudness().reduce((a, b) => Math.max(a, b), 0));
+      // Nothing 40 dB under a louder signal within 3 kHz is worth reading: it
+      // is that signal's own clicks and skirts. Further away, 60 dB.
+      const loud = this.loud = this._loudness();
+      const block = 64; // 1 kHz
+      const tops = [];
+      for (let b = 0; b < bins; b += block) tops.push(loud.subarray(b, b + block).reduce((a, x) => Math.max(a, x), 0));
+      const top = tops.reduce((a, x) => Math.max(a, x), 0);
       for (let b = 0; b < bins; b++) {
         // A strong or steady signal lifts its own bins; its neighbours say what noise really is.
         const around = quantile(raw.subarray(Math.max(0, b - 16), Math.min(bins, b + 17)), 0.4);
+        const k = Math.floor(b / block);
+        const near = Math.max(...tops.slice(Math.max(0, k - 3), k + 4));
+        const floor = Math.max(1e-12, 1e-4 * near, 1e-6 * top);
         this.noise[b] = Math.max(floor, Math.min(raw[b], around * 4));
       }
     }
@@ -399,8 +430,7 @@
     }
 
     _findSignals() {
-      const loud = this._loudness();
-      const { bins, noise } = this;
+      const { bins, noise, loud } = this;
       const found = [];
       for (let b = 1; b < bins - 1; b++) {
         if (loud[b] < 4 * noise[b] || loud[b] < loud[b - 1] || loud[b] <= loud[b + 1]) continue;
@@ -502,7 +532,7 @@
       ch.quality = bestScore;
       if (best < 0 || best === cur || (cur >= 0 && (bestScore < curScore + 2 || bestScore < 14))) {
         ch.steady++;
-        if (ch.steady > 2) ch.nextSearch += FPS;
+        if (ch.steady > 2) ch.nextSearch += (this.channels.length > 12 ? 3 : 1) * FPS; // easier on the computer when the band is busy
         return;
       }
       // Start clear of the last settled character, or its tail reads as another dot.
@@ -533,6 +563,13 @@
       ch.tail = chars.slice(i).map((c) => c.ch + (c.word ? ' ' : '')).join('');
     }
 
+    // How far each bin stands out of the noise, in dB, over the last 2 s: a
+    // picture of where the signals are. Null until there is enough to go on.
+    profile() {
+      if (this.frames < 2.5 * FPS) return null;
+      return Float64Array.from(this.loud, (x, b) => Math.min(30, Math.max(0, 10 * Math.log10(x / this.noise[b]) - 6)));
+    }
+
     // What is being heard now, by pitch. `tail` can still change.
     signals() {
       return this.channels.filter((c) => readable(c.text + (c.tail || ''))).map((c) => ({
@@ -555,6 +592,24 @@
 
     // The radio was tuned: everything is at another pitch now, so start over.
     reset() { this.channels = []; this.retryAt.fill(0); this.frames = 0; this.fill = 0; }
+  }
+
+  // Which way the radio's IF signal runs. `before` and `after` are profiles
+  // from either side of tuning the radio up by `hz`: 1 if higher radio
+  // frequencies come out higher (so the signals moved down), -1 if they come
+  // out lower, 0 if the signals don't say clearly.
+  function ifDirection(before, after, hz) {
+    const shift = Math.round(hz / BIN_HZ);
+    const match = (by) => {
+      let sum = 0;
+      for (let b = Math.abs(by); b < before.length - Math.abs(by); b++) sum += before[b] * after[b + by];
+      return sum;
+    };
+    const normal = match(-shift);
+    const flipped = match(shift);
+    const best = Math.max(normal, flipped);
+    if (best < 300 || best < 2 * Math.min(normal, flipped) || best < 1.5 * match(0)) return 0;
+    return normal > flipped ? 1 : -1;
   }
 
   // ---- reading calls and exchanges out of decoded text ----------------------
@@ -583,6 +638,19 @@
     return [...seen.values()].map((c) => ({ call: c.call, sure: c.lead || c.count > 1 }));
   }
 
+  // Who is calling CQ in the text: the last call sent after a CQ, with at most
+  // words like FD, TEST or DE between them. Null if nobody is.
+  function findCaller(text) {
+    const words = String(text || '').toUpperCase().split(/\s+/).filter(Boolean);
+    for (let i = words.length - 1; i > 0; i--) {
+      if (!isCall(words[i])) continue;
+      let k = i - 1;
+      while (k >= 0 && (words[k] === words[i] || /^(DE|FD|WFD|TEST|POTA|SOTA|NA|QRP|SST|CWT|UP)$/.test(words[k]))) k--;
+      if (words[k] === 'CQ') return words[i];
+    }
+    return null;
+  }
+
   // The last class and section in the text, such as "3A TN", or null.
   function findExchange(text, sections, classLetters = 'ABCDEFHIMO') {
     const known = new Set(sections);
@@ -594,7 +662,7 @@
     return null;
   }
 
-  const api = { CwDecoder, findCalls, findExchange, isCall, RATE };
+  const api = { CwDecoder, findCalls, findCaller, findExchange, isCall, ifDirection, RATE, WIDE_RATE };
   if (typeof module !== 'undefined') module.exports = api;
   else globalThis.CwDecoding = api;
 })();

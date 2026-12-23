@@ -3,7 +3,8 @@
 class CwFeed extends AudioWorkletProcessor {
   constructor() {
     super();
-    this.block = new Float32Array(800);
+    this.size = Math.round(sampleRate / 10);
+    this.block = new Float32Array(this.size);
     this.fill = 0;
     this.port.onmessage = (e) => { this.out = e.data; };
   }
@@ -15,7 +16,7 @@ class CwFeed extends AudioWorkletProcessor {
       this.block[this.fill++] = ch[i];
       if (this.fill === this.block.length) {
         this.out.postMessage(this.block, [this.block.buffer]);
-        this.block = new Float32Array(800);
+        this.block = new Float32Array(this.size);
         this.fill = 0;
       }
     }

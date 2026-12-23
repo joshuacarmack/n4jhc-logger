@@ -137,8 +137,10 @@ function wsjtxConfig() {
 // The CW reader listens to the radio's receive audio (this station's own):
 //   input  the sound device the radio's audio comes in on, by id and label
 //   pitch  the radio's CW pitch in Hz: where the tuned station is heard
+//   scanKind   receive mode for the wide scan: 'AM' (9 kHz) or 'FM' (15 kHz)
+//   ifFlipped  does the radio's IF signal run backwards? null until it has been measured
 function cwReadConfig() {
-  return { enabled: false, inputId: '', inputLabel: '', pitch: 600, ...store.getMeta('cwread', {}) };
+  return { enabled: false, inputId: '', inputLabel: '', pitch: 600, scanKind: 'AM', ifFlipped: null, ...store.getMeta('cwread', {}) };
 }
 
 // Phone messages from the computer's text to speech (this station's own):
@@ -709,6 +711,7 @@ function rigView() {
   return {
     enabled: cfg.enabled, make: cfg.make, port: cfg.port, baud: cfg.baud, address: cfg.address, wpm: cfg.wpm, follow: cfg.follow, breakIn: cfg.breakIn,
     model: rigState.model || (cfg.make === 'kenwood' ? 'Kenwood' : 'IC-7300'), voiceCount: rigState.voiceCount || 8,
+    scan: rigState.scan || null,
     connected: rigState.connected, freqKhz: rigState.freqHz ? rigState.freqHz / 1000 : null, mode: rigState.mode,
     error: rigState.error, sending: rigState.sendingUntil > Date.now() || Boolean(speech && speech.show) || Boolean(preparing),
     // What the radio is keying, with each character's end time so the UI can follow along.
@@ -730,12 +733,14 @@ function sendRigState() {
 function onRigState(st) {
   const prev = rigState;
   rigState = st;
+  if (prev.scan && !st.scan && st.connected) store.setMeta('cwscan', null); // all put back
   const cfg = rigConfig();
   if (cfg.follow && st.freqHz && (st.freqHz !== prev.freqHz || st.mode !== prev.mode)) {
     // Follow the radio: band from its frequency, mode from its mode.
     const me = station();
     const band = bandForFreq(st.freqHz / 1000, { general: isGeneral(event()) }) || me.band;
-    const mode = loggerMode(st.mode, me.mode);
+    // A wide scan listens in AM or FM, but the operator is still working CW.
+    const mode = st.scan ? me.mode : loggerMode(st.mode, me.mode);
     if (band !== me.band || mode !== me.mode) { store.setMeta('station', { ...me, band, mode }); notifyRenderer(); }
   }
   sendRigState();
@@ -770,6 +775,8 @@ async function connectRig() {
     await r.open();
     if (keyed) await r.ptt(false);
     await r.setWpm(cfg.wpm);
+    const unfinished = store && store.getMeta('cwscan', null);
+    if (unfinished && r.recoverScan) { await r.recoverScan(unfinished); if (store) store.setMeta('cwscan', null); }
   } catch {
     if (rig === r) onRigState(r.state);
   }
@@ -849,8 +856,14 @@ function macroContext(call) {
   return { myCall: st.role === 'gota' && ev.gotaCall ? ev.gotaCall : ev.call, myClass: ev.class, mySection: ev.section, myPark: (ev.parks || []).join(' '), call: call ?? entryCall, operator: st.operator };
 }
 
+// During a wide scan the radio is in AM or FM, so nothing may be sent.
+function requireNotScanning() {
+  if (rigState.scan) throw new Error('Wide scan is on, so the radio can\'t send. Click a station, or stop the scan');
+}
+
 // F1-F8: CW text in CW, the radio's voice memory in phone.
 async function runMacro(n, call) {
+  requireNotScanning();
   const m = macros()[n - 1];
   if (!m) throw new Error('No such message');
   const group = (MODES.find((x) => x.id === station().mode) || {}).group;
@@ -880,6 +893,7 @@ async function runMacro(n, call) {
 
 // Speak any text on the air (Stream Deck), with the same fill-ins as messages.
 async function sayText(text) {
+  requireNotScanning();
   const cfg = voiceConfig();
   if (cfg.ptt === 'civ' && (!rig || !rigState.connected)) throw new Error('No radio connected');
   const words = spokenText(String(text || '').slice(0, 300), macroContext(), cfg);
@@ -888,6 +902,7 @@ async function sayText(text) {
 }
 
 async function sendCwText(text) {
+  requireNotScanning();
   if (!rig || !rigState.connected) throw new Error('No radio connected');
   const ok = await rig.sendCw(fillMacro(text, macroContext()));
   if (!ok) throw new Error('The radio refused the CW: check it is in CW mode');
@@ -1073,9 +1088,45 @@ function registerIpc() {
       if (!(pitch >= 300 && pitch <= 1100)) throw new Error('CW pitch should be 300 to 1100 Hz');
       next.pitch = Math.round(pitch);
     }
+    if (patch.scanKind !== undefined) next.scanKind = patch.scanKind === 'FM' ? 'FM' : 'AM';
+    if (patch.ifFlipped !== undefined) next.ifFlipped = patch.ifFlipped === null ? null : Boolean(patch.ifFlipped);
     store.setMeta('cwread', next);
     notifyRenderer();
     return next;
+  });
+  // Wide scan: the radio sends its whole receive width over USB, and the logger
+  // puts it back in CW afterwards. Only the operator starts, stops or tunes it.
+  const scanRig = () => {
+    if (!rig || !rigState.connected) throw new Error('No radio connected');
+    if (!rig.startScan) throw new Error('Wide scan needs an Icom IC-7300');
+    return rig;
+  };
+  handle('cwscan:start', async () => {
+    const r = scanRig();
+    if (station().mode !== 'CW') throw new Error('Set the mode to CW first');
+    if (rigView().sending) throw new Error('Wait until the message has been sent, or press Esc');
+    store.setMeta('cwread', { ...cwReadConfig(), enabled: true });
+    await r.startScan(cwReadConfig().scanKind, (before) => store.setMeta('cwscan', before));
+    notifyRenderer();
+    return rigView();
+  });
+  handle('cwscan:stop', async () => { await scanRig().endScan(); return rigView(); });
+  handle('cwscan:goto', async (khz) => {
+    const r = scanRig();
+    const hz = Math.round(Number(khz) * 1000);
+    if (!bandForFreq(hz / 1000, { general: true })) throw new Error('That frequency is outside the bands');
+    if (rigView().sending) throw new Error('Wait until the message has been sent, or press Esc');
+    if (rigState.scan) await r.endScan({ freqHz: hz });
+    else if (['CW', 'CW-R'].includes(rigState.mode)) await r.setFreq(hz);
+    else throw new Error('Put the radio in CW first');
+    return rigView();
+  });
+  // A small move while scanning, to see which way the signals shift.
+  handle('cwscan:nudge', async (hz) => {
+    const r = scanRig();
+    if (!rigState.scan || !rigState.freqHz) throw new Error('No scan running');
+    await r.setFreq(rigState.freqHz + Math.max(-500, Math.min(500, Math.round(Number(hz) || 0))));
+    return rigState.freqHz;
   });
   // macOS asks the person once before an app may listen to a sound input.
   handle('audio:allow', async () => (process.platform === 'darwin' ? systemPreferences.askForMediaAccess('microphone') : true));
@@ -1550,7 +1601,7 @@ app.whenReady().then(() => {
     token: () => controlToken(),
     actions: {
       macro: (n) => runMacro(n),
-      voice: async (n) => { if (!rig || !rigState.connected) throw new Error('No radio connected'); return rig.playVoice(n); },
+      voice: async (n) => { if (!rig || !rigState.connected) throw new Error('No radio connected'); requireNotScanning(); return rig.playVoice(n); },
       cw: (text) => sendCwText(text),
       say: (text) => sayText(text),
       stop: () => stopRig(),
@@ -1587,7 +1638,7 @@ app.on('before-quit', () => {
     rig = null; // its last events, such as the port closing, are ignored
     rigState = { connected: false, freqHz: null, mode: null, error: null, sendingUntil: 0 };
     const closed = r.close().catch(() => {});
-    if (r.transmitting) unkeying = closed;
+    if (r.transmitting || r.scan) unkeying = closed;
   }
   if (synth) synth.close();
   if (wsjtx) wsjtx.stop();

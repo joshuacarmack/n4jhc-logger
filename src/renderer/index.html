@@ -170,11 +170,25 @@
       <div class="tab hidden" id="tab-cw">
         <p><label class="inline"><input type="checkbox" id="cwOn"> <b>Read CW from the radio</b> (this station)</label></p>
         <div id="cwState" class="status"></div>
+        <div id="cwScanBox" class="cw-scanbox">
+          <button id="cwScan" class="primary">Start wide scan</button>
+          <label>Width <select id="cwScanKind"><option value="AM">9 kHz (AM)</option><option value="FM">15 kHz (FM)</option></select></label>
+          <span id="cwScanNote" class="muted small"></span>
+        </div>
+        <div id="cwWide" class="hidden">
+          <h3>Stations found <span class="muted small">click one to tune the radio to it in CW</span></h3>
+          <p><label class="inline"><input type="checkbox" id="cwOnlyCq" checked> Only stations calling CQ</label>
+            <label class="inline"><input type="checkbox" id="cwHideDupes"> Hide dupes</label>
+            <button id="cwClear">Clear list</button> <button id="cwRemeasure" title="Measure again which way the radio's wide signal runs, if clicking a station lands in the wrong place">Frequencies wrong?</button></p>
+          <div id="cwStations" class="cw-stations"></div>
+        </div>
+        <div id="cwNarrow">
         <h3>On the air now</h3>
         <p class="muted small">Every CW signal inside the radio's filter, lowest pitch first. Click a call, or a class and section, to put it in the entry line. Check it by ear before you log it: a computer misreads weak or crowded signals. The reader never sends and never logs.</p>
         <div id="cwSignals" class="cw-signals"></div>
         <h3>Calls heard <span class="muted small">last 15 minutes on this band</span></h3>
         <div id="cwHeard" class="cw-heard"></div>
+        </div>
         <h3>Setup</h3>
         <div class="form-grid cw-setup">
           <label class="span2">Sound in from the radio<select id="cwInput"></select></label>

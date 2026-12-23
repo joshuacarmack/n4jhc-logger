@@ -114,7 +114,8 @@ Every station also serves a read-only admin page on **TCP 47813**: every compute
 The **CW reader** tab turns the CW the radio receives into text. It listens to the radio's receive audio (the IC-7300 sends it over the same USB cable; pick **USB Audio CODEC** if it isn't found by itself), finds every CW signal inside the radio's filter, and reads each one at its own speed, 9 to 48 WPM. The station at the radio's CW pitch also shows in a line under the entry boxes. Click a call, or a class and section, to put it in the entry line. Each call is marked new or dupe, and calls heard twice, or after CQ or DE, stay listed for 15 minutes.
 
 - On the radio: Menu › Set › Connectors › ACC/USB Output Select **AF** (the default). Set **CW pitch** in the tab to match the radio, 600 Hz unless you changed it.
-- It covers what the radio is receiving, not the whole band: about 1.2 kHz with the IC-7300's default FIL1 in CW. Seeing a whole band needs a separate SDR receiver.
+- It covers what the radio is receiving, not the whole band: about 1.2 kHz with the IC-7300's default FIL1 in CW.
+- **Wide scan** (IC-7300) covers more and lists who is calling CQ, with a click to tune there. Over CI-V the logger sets ACC/USB Output Select to **IF** and the mode to AM FIL1 (9 kHz) or FM FIL1 (15 kHz), reads the 12 kHz IF signal, and puts the settings back afterwards. It can't send while scanning. Icom doesn't say which way round the IF signal runs, so the first scan tunes 250 Hz up and back to find out. Not yet tried on a real radio.
 - The frequency shown assumes the radio's normal CW side (LSB on Icom, USB on Kenwood).
 - It pauses while the logger sends. It never sends and never logs by itself: Field Day rules don't allow fully automated contacts.
 - Not yet tried on a real radio.
