@@ -189,10 +189,24 @@ async function cachedStats(request, env, ctx, url) {
   const event = cleanEvent(url.searchParams.get('event'));
   if (event) key.searchParams.set('event', event);
   const hit = await caches.default.match(key.href);
-  if (hit) return hit;
+  if (hit) return forViewer(hit);
   const res = await handleStats(env, url);
   ctx.waitUntil(caches.default.put(key.href, res.clone()));
-  return res;
+  return forViewer(res);
+}
+
+// Only the shared copy may be kept. Cloudflare rewrites max-age on what comes out of
+// its cache (the zone's Browser Cache TTL, 4 hours), which would freeze the board in
+// people's browsers, so viewers never get the cached headers.
+function forViewer(res) {
+  return new Response(res.body, {
+    status: res.status,
+    headers: {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-store',
+      'Access-Control-Allow-Origin': '*',
+    },
+  });
 }
 
 async function handleStats(env, url) {

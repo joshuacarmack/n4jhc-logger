@@ -103,10 +103,14 @@ await pick(EV, t0 - 1); assert.equal(await board(), WEV, 'picked earlier: no tak
 await pick(EV); assert.equal(await board(), WEV, 'older logger: no takeover');
 await pick(EV, t0 + 1); assert.equal(await board(), EV, 'picked later: the board follows');
 // Viewers share one result for a few seconds.
-const before = await (await fetch(`${URL_}/api/stats?event=${EV}`)).json();
+const first = await fetch(`${URL_}/api/stats?event=${EV}`);
+const before = await first.json();
 await ingest([qso('cache', 1)]);
-const again = await (await fetch(`${URL_}/api/stats?event=${EV}&x=1`)).json();
+const second = await fetch(`${URL_}/api/stats?event=${EV}&x=1`);
+const again = await second.json();
 assert.equal(again.updated, before.updated, 'second viewer gets the shared result');
+// Browsers must not keep either one, or the board freezes.
+for (const res of [first, second]) assert.equal(res.headers.get('cache-control'), 'no-store');
 assert.equal((await stats()).total, before.total + 1);
 
 // put the current event back so later runs start clean
