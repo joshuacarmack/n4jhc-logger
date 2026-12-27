@@ -31,6 +31,9 @@ Field notes:
 
 `/api/stats` is cached for 10 seconds per Cloudflare location (not on `*.workers.dev`), so extra viewers
 cost almost no database reads. A request with the ingest secret skips the cache.
+Viewers get `Cache-Control: no-store`: Cloudflare turns the cached copy's `max-age` into 4 hours, which
+would freeze the board in browsers. That rewrite doesn't happen in local dev, so after a deploy check that
+the board's "Updated" time keeps moving on contest.w4trc.org.
 
 Stats count only `event = current, deleted = 0, is_dupe = 0`.
 `score = sum(points) × power_mult + bonus`, all from the `event` op.
