@@ -8,7 +8,7 @@ To release: add your changes under **Unreleased** as you go. When releasing,
 rename that heading to the new version and date (`## 0.1.4 - 2026-12-21`),
 bump `version` in package.json to match, and run the release workflow.
 
-## Unreleased
+## 0.1.17 - 2026-12-27
 
 - New: log from a tablet or phone, as a spare if a laptop dies. Turn it on in Setup › Tablet, scan the QR code with the tablet, and log in its browser. It uses the event wifi and needs no internet and no app.
   - Contacts go into the same log as every station's, with dupe checks and the same band and mode warning. Tap a contact to correct or delete it.
