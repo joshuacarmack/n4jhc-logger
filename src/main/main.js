@@ -18,7 +18,7 @@ const { toCabrillo } = require('../core/cabrillo');
 const { rulesFor, DEFAULT_YEAR, EVENT_CHOICES, GENERAL_ID, isGeneral, isPublic, specialEventId, eventIdFor } = require('../core/rules');
 const { STATE_GROUPS, isState, normalizeState } = require('../core/states');
 const { MODES, bandsFor } = require('../core/bands');
-const { DIVISIONS, SHAPE_SECTIONS, suggestSections } = require('../core/sections');
+const { DIVISIONS, SECTIONS, SHAPE_SECTIONS, suggestSections } = require('../core/sections');
 const { BAND_PLAN, COMMON, LICENSE_NAMES, checkFrequency } = require('../core/bandplan');
 const { normalizeCall, looksLikeCall } = require('../core/callsign');
 const crypto = require('node:crypto');
@@ -38,6 +38,8 @@ const APP_VERSION = require('../../package.json').version;
 const { listContacts, matchesText } = require('../core/contacts');
 const { listHistory } = require('../core/history');
 const { startAdminServer, gatherStations } = require('../net/admin-server');
+const { Tablet, newTabletCode, bandClash } = require('../net/tablet');
+const qrcode = require('qrcode-generator');
 const { buildReadiness } = require('../core/readiness');
 const { checkLog } = require('../core/log-check');
 const { powerView } = require('../core/power');
@@ -65,6 +67,7 @@ let wsjtxLog = []; // last few WSJT-X results, newest first
 let controlServer = null;
 let adminServer = null;
 let adminError = null;
+let tablet = null; // the entry page for tablets and phones
 let dbFile = '';
 let cpuSample = { at: 0, times: null, pct: null };
 let synth = null; // text to speech for phone messages
@@ -122,6 +125,11 @@ function eventChoices() {
 
 function network() {
   return { eventKey: '', manualPeers: [], adminEnabled: true, ...store.getMeta('network', {}) };
+}
+
+// Logging from a tablet: on or off, and the code it takes, for every station.
+function tabletConfig() {
+  return { on: false, code: '', ...shared('tablet', {}) };
 }
 
 // `make` is 'icom' or 'kenwood'; `baud` can be 'auto' on a Kenwood.
@@ -635,8 +643,17 @@ function checkAdminPassword(pw) {
   return a.length === b.length && crypto.timingSafeEqual(a, b) ? { ok: true } : { ok: false, reason: 'Wrong password' };
 }
 
-async function applyAdminServer() {
-  const want = network().adminEnabled !== false;
+// The admin page and the tablet page share this server. It runs while either is
+// on. One change at a time, or two calls could both try to open the port.
+let applyingAdmin = Promise.resolve();
+function applyAdminServer() {
+  applyingAdmin = applyingAdmin.then(applyAdminServerNow);
+  return applyingAdmin;
+}
+
+async function applyAdminServerNow() {
+  if (!store) return; // quitting
+  const want = network().adminEnabled !== false || tabletConfig().on;
   if (want && !adminServer) {
     try {
       adminServer = await startAdminServer({
@@ -647,6 +664,8 @@ async function applyAdminServer() {
         history: (filter) => listHistory(store.history(), filter),
         checkPassword: checkAdminPassword,
         staticDir: path.join(ROOT, 'src', 'admin'),
+        adminOn: () => network().adminEnabled !== false,
+        tablet,
       });
       adminError = null;
     } catch (err) {
@@ -657,6 +676,62 @@ async function applyAdminServer() {
     await adminServer.close();
     adminServer = null;
   }
+}
+
+// ---- tablet ----------------------------------------------------------------
+function tabletEventInfo() {
+  const ev = event();
+  const rules = rulesFor(ev);
+  return {
+    eventId: eventIdFor(ev), eventName: rules.name, eventCall: ev.call, eventClass: ev.class, eventSection: ev.section,
+    general: isGeneral(ev), pota: isPota(ev), gota: !isGeneral(ev) && Boolean(ev.gotaCall),
+    bands: bandsFor(isGeneral(ev)).map((b) => b.id), modes: MODES.map(({ id, group }) => ({ id, group })), bannedModes: rules.bannedModes, contestName: rules.name,
+    classLetters: rules.classLetters, classHelp: rules.classHelp,
+    sections: isGeneral(ev) ? [] : [...SECTIONS.map((s) => [s.code, s.name]), ['DX', 'Outside US/Canada'], ...rules.extraSections.map((s) => [s, s === 'MX' ? 'Mexico' : s])],
+    operators: operators().map(({ call, name }) => ({ call, name })),
+    stationName: station().name || 'a station',
+  };
+}
+
+// Everyone else on the air: this station, the others it hears, and tablets on any of them.
+function onAirExcept(tabletId) {
+  const me = station();
+  const peers = sync ? sync.peerList().filter((p) => p.online) : [];
+  return [
+    ...(displayOnly() ? [] : [{ ...me, name: me.name || 'The station you log through' }]),
+    ...peers.filter((p) => !p.display).map((p) => ({ ...p, name: p.name || p.address })),
+    ...tabletsOnAir().filter((t) => t.id !== tabletId),
+  ];
+}
+
+// A tablet that moved to another station can be listed on both for half a minute.
+function tabletsOnAir() {
+  const here = tablet ? tablet.inUse().map((t) => ({ ...t, via: station().name || 'this station' })) : [];
+  const there = (sync ? sync.peerList() : []).filter((p) => p.online).flatMap((p) => p.tablets.map((t) => ({ ...t, via: p.name || p.address })));
+  return [...new Map([...there, ...here].map((t) => [t.id, t])).values()];
+}
+
+function tabletHosts() {
+  return (sync ? sync.peerList() : []).filter((p) => p.online && p.tabletPort).map((p) => `http://${p.address}:${p.tabletPort}`);
+}
+
+// Where a tablet opens the page, with a QR code that carries the tablet code too.
+let qrCache = { key: '', links: [] };
+function tabletLinks() {
+  const { on, code } = tabletConfig();
+  if (!on || !adminServer) return [];
+  const addrs = interfaces().sort((a, b) => a.tailscale - b.tailscale);
+  const key = JSON.stringify([code, adminServer.port, addrs]);
+  if (key !== qrCache.key) {
+    qrCache = { key, links: addrs.map((i) => {
+      const url = `http://${i.address}:${adminServer.port}/log`;
+      const qr = qrcode(0, 'M');
+      qr.addData(`${url}#code=${code}`);
+      qr.make();
+      return { url, name: i.name, tailscale: i.tailscale, qr: `data:image/svg+xml;base64,${Buffer.from(qr.createSvgTag({ cellSize: 4, margin: 16, scalable: true })).toString('base64')}` };
+    }) };
+  }
+  return qrCache.links;
 }
 
 // Operators see only who is on and where; addresses, ports, keys, errors and
@@ -677,10 +752,14 @@ function networkState({ full = authStatus().unlocked } = {}) {
       warnings.push({ kind: 'band', text: `${p.name || p.address} (${p.operator || 'no operator'}) is also on ${me.band} ${modeGroup(me.mode)}.${isGeneral(event()) ? '' : ' Only one signal per band and mode is allowed.'}` });
     }
   }
+  const tablets = tabletsOnAir();
+  const clash = displayOnly() ? null : bandClash(me, tablets);
+  if (clash) warnings.push({ kind: 'band', text: `${clash.name} (${clash.operator || 'no operator'}), a tablet, is also on ${me.band} ${modeGroup(me.mode)}.${isGeneral(event()) ? '' : ' Only one signal per band and mode is allowed.'}` });
   if (!full) {
     return {
       locked: true,
       keySet: Boolean(net.eventKey),
+      tablets,
       peers: peers.filter((p) => p.lastSeen).map((p) => ({ id: p.id, name: p.name, operator: p.operator, band: p.band, mode: p.mode, role: p.role, online: p.online, lastSeen: p.lastSeen })),
       warnings,
       upload: uploader ? { state: uploader.status.state } : null,
@@ -690,6 +769,8 @@ function networkState({ full = authStatus().unlocked } = {}) {
   return {
     locked: false,
     keySet: Boolean(net.eventKey),
+    tablets,
+    tablet: { on: tabletConfig().on, code: authStatus().unlocked ? tabletConfig().code : '', links: authStatus().unlocked ? tabletLinks() : [], error: adminError },
     dashboardOn: Boolean(dash.url && dash.secret),
     keyId: net.eventKey ? keyId(net.eventKey) : '',
     eventKey: authStatus().unlocked ? net.eventKey : '',
@@ -1035,6 +1116,16 @@ function registerIpc() {
     await applyAdminServer();
     return networkState();
   });
+  handle('settings:tablet', async (patch) => {
+    requireUnlocked();
+    const next = { ...tabletConfig() };
+    if (patch.on !== undefined) next.on = Boolean(patch.on);
+    if (patch.newCode || (next.on && !next.code)) next.code = newTabletCode();
+    store.setShared('tablet', next);
+    changed();
+    await applyAdminServer();
+    return networkState();
+  });
   handle('settings:dashboard', (patch) => {
     requireUnlocked();
     const next = { ...dashboard() };
@@ -1214,7 +1305,7 @@ function registerIpc() {
   handle('upload:now', async () => { requireUnlocked(); await uploader.tick(); return networkState(); });
   handle('admin:open', async () => {
     requireUnlocked();
-    if (!adminServer) throw new Error('The admin dashboard is off on this station');
+    if (!adminServer || network().adminEnabled === false) throw new Error('The admin dashboard is off on this station');
     await shell.openExternal(`http://127.0.0.1:${adminServer.port}/`);
     return true;
   });
@@ -1565,16 +1656,25 @@ app.whenReady().then(() => {
   store = new LogStore(dbFile);
   store.setEventContext(eventContext);
   synth = new Synthesizer({ cacheDir: path.join(app.getPath('userData'), 'voice-cache'), neural: new NeuralVoices({ dir: path.join(app.getPath('userData'), 'voices') }) });
+  tablet = new Tablet({
+    store, config: tabletConfig, eventInfo: tabletEventInfo, others: onAirExcept, hosts: tabletHosts,
+    onChange: () => { changed(); notifyRenderer(); },
+    staticDir: path.join(ROOT, 'src', 'tablet'),
+  });
   registerIpc();
   sync = new SyncNode({
     store,
     getConfig: () => network(),
-    stationInfo: () => { const st = station(); return { name: st.name, operator: st.operator, band: st.band, mode: st.mode, role: st.role, display: displayOnly() }; },
+    stationInfo: () => { const st = station(); return { name: st.name, operator: st.operator, band: st.band, mode: st.mode, role: st.role, display: displayOnly(), tabletPort: tabletConfig().on && adminServer ? adminServer.port : null, tablets: tablet.inUse() }; },
     statusInfo: () => localStatus(),
     port: Number(process.env.N4JHC_SYNC_PORT) || 47812,
     udpPort: Number(process.env.N4JHC_UDP_PORT) || 47811,
   });
-  sync.on('changed', () => { uploader.nudge(); notifyRenderer(); });
+  sync.on('changed', ({ sharedChanged } = {}) => {
+    uploader.nudge();
+    notifyRenderer();
+    if (sharedChanged) applyAdminServer(); // tablet logging turned on or off on another station
+  });
   sync.on('error', (err) => console.error('sync:', err.message));
   sync.start().catch((err) => console.error('sync failed to start:', err.message));
   uploader = new Uploader({

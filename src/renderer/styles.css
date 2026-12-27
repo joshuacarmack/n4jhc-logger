@@ -504,3 +504,9 @@ table.check-qsos .acts button { padding: 1px 8px; font: 600 13px system-ui, sans
 .cw-station .cw-cq { flex: none; width: 24px; font-weight: 800; color: var(--good); }
 .cw-station .cw-nums { flex: none; width: 150px; }
 .cw-station .cw-text { font-size: 13px; color: var(--muted); }
+
+/* ---- Setup › Tablet ---- */
+.tablet-code { font-family: var(--mono); font-size: 22px; letter-spacing: .1em; margin: 0 6px; }
+.tablet-links { display: flex; gap: 16px; flex-wrap: wrap; }
+.tablet-link { border: 1px solid var(--line-soft); border-radius: 8px; padding: 10px; text-align: center; }
+.tablet-link img { width: 180px; height: 180px; background: #fff; display: block; margin: 0 auto 6px; }

@@ -92,6 +92,18 @@ Before the event, turn every station on, connect the radios and open the **Ready
 
 After the event, once every station has synced, open the **Log check** tab before exporting. It lists likely typing mistakes in a contest log: odd callsigns, one station with two sections or classes, almost identical calls with the same exchange, a section that doesn't fit the callsign, a class over 20 transmitters, a frequency outside the band, our own callsign, and contacts outside the event's hours. Fix one with **Edit**, or press **Looks right** to keep it as logged; that is shared by every station and can be undone. It never changes the log or blocks an export. The rules are in `src/core/log-check.js`.
 
+### Logging from a tablet or phone
+
+A spare for when a laptop dies: a simple entry page in the browser of a tablet or phone, served by the logger over the event wifi. No internet, no app to install.
+
+1. In Setup › Tablet, tick **Allow logging from a tablet or phone**. It is off until you do, and applies to every station (all of them need this version).
+2. On the tablet, scan the QR code there, or open `http://<any station's IP>:47813/log` and type the six-digit tablet code. Pick the operator, band and mode, and log.
+
+- Contacts go into the shared log at once, under the tablet's own name and operator. The page checks for dupes, warns when another station is on the same band and mode, and can correct or delete what that tablet logged. It works for contests, special events and Parks on the Air.
+- If the station it uses goes down, the page moves to another one by itself. While none answers it keeps contacts on the tablet, with their times, and sends them later. Keep the page open then: it can't be reloaded until a station is back.
+- It has no radio control, so set band and mode by hand.
+- Anyone on the wifi with the code can log. **New code** shuts out tablets using the old one. The code travels unencrypted, like the rest of the station traffic.
+
 ### Network admin dashboard
 
 Every station also serves a read-only admin page on **TCP 47813**: every computer (host, OS, IPs, CPU, memory, battery or AC, app version, uptime, radio, backup), a who-can-reach-whom mesh with round-trip times, per-link counters (pulls, failures, bytes, changes, clock difference), how many changes each station is missing, sync traffic for the last hour, refused requests from stations with the wrong event key, admin logins, a merged event log, every contact in the log with search and filters (band, mode, station, operator, dupes), and who edited or deleted contacts, with the old and new values. The station you open it on asks the others for their status over the signed sync link, so one address shows the whole network.
@@ -170,7 +182,7 @@ Setup can be locked with a simple settings password (Setup tab). Operator, band,
 
 - `src/core/` has the logic with no Electron in it, so it is unit tested: rules, bands and modes, sections, the SQLite log store with its change log, scoring, ADIF and Cabrillo.
 - `src/rig/` talks to the radio (`icom.js` for CI-V, `kenwood.js`, on a shared `serial-rig.js`) and fills in the F1 to F8 messages. `test/fake-ic7300.js` and `test/fake-kenwood.js` are pretend radios; run with `N4JHC_FAKE_RIG=1` and pick port FAKE to try it without one.
-- `src/net/` is LAN sync, the dashboard uploader and the admin dashboard server; `src/admin/` is the admin page itself.
+- `src/net/` is LAN sync, the dashboard uploader, the admin dashboard server and the tablet page's side of the logger (`tablet.js`, on the same port); `src/admin/` and `src/tablet/` are the pages themselves.
 - `src/main/` is the Electron main process and the preload bridge.
 - `src/renderer/` is the UI (plain HTML, CSS and JS, Leaflet for the map).
 - `build/icon.svg` is the app icon (`build/icon-small.svg` is a simpler drawing for 32 pixels and under). After changing either, `npm run build:icons` redraws the Windows, Mac and admin page icon files.

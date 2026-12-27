@@ -294,9 +294,9 @@ class LogStore {
     return { operator: normalizeCall(station.operator || ''), station: String(station.name || '') };
   }
 
-  logQso(input, station = {}) {
+  // id: set by a tablet, which may send the same contact twice (see src/net/tablet.js).
+  logQso(input, station = {}, id = crypto.randomUUID()) {
     const q = this.normalizeInput(input, station);
-    const id = crypto.randomUUID();
     this._record('upsert', id, { id, ...q });
     return this.getQso(id);
   }

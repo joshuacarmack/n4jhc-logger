@@ -267,6 +267,7 @@
             <button data-spage="operators"><span class="nav-label">Operators</span><span class="nav-flag" data-flag="operators"></span></button>
             <button data-spage="messages"><span class="nav-label">Messages F1–F8</span><span class="nav-flag" data-flag="messages"></span></button>
             <button data-spage="network"><span class="nav-label">Network</span><span class="nav-flag" data-flag="network"></span></button>
+            <button data-spage="tablet"><span class="nav-label">Tablet</span></button>
             <button data-spage="dashboard"><span class="nav-label">Public dashboard</span><span class="nav-flag" data-flag="dashboard"></span></button>
             <button data-spage="deck"><span class="nav-label">Stream Deck</span><span class="nav-flag" data-flag="deck"></span></button>
             <button data-spage="updates"><span class="nav-label">Updates</span><span class="nav-flag" data-flag="updates"></span></button>
@@ -418,6 +419,16 @@
               <label class="span2">Manual peers (optional)<input id="nPeers" placeholder="192.168.1.21 192.168.1.22"></label>
             </div>
             <p><label class="inline"><input type="checkbox" id="nAdmin"> Serve the admin dashboard from this station (TCP 47813, read-only, password protected)</label></p>
+          </section>
+          <section class="spage hidden" data-page="tablet" data-locked>
+            <h2 class="spage-title">Tablet <span class="scope">shared</span></h2>
+            <p class="muted">A spare way to log if a laptop dies: a simple entry page in the browser of a tablet or phone. It needs the event wifi but no internet and no app.</p>
+            <p><label class="inline"><input type="checkbox" id="tOn"> Allow logging from a tablet or phone (on every station)</label></p>
+            <div id="tDetails" class="hidden">
+              <p>On the tablet, join the event wifi and scan the code with the camera, or open the address and type the tablet code <b id="tCode" class="tablet-code"></b> <button id="btnTabletCode" title="Tablets using the old code have to enter the new one">New code</button></p>
+              <div id="tLinks" class="tablet-links"></div>
+              <p class="muted">Any station works, not only this one: open this page there for its address. If that station goes down, a tablet that is already logging moves to another one by itself, and keeps contacts until it reaches one. Anyone with the code can log, so change it after the event.</p>
+            </div>
           </section>
           <section class="spage hidden" data-page="dashboard" data-locked>
             <h2 class="spage-title">Public dashboard <span class="scope">shared</span></h2>
