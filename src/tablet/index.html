@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>N4JHC Logger · Tablet</title>
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="stylesheet" href="/log/tablet.css">
+</head>
+<body>
+<header>
+  <div class="event"><b id="evCall">N4JHC Logger</b> <span id="evInfo"></span></div>
+  <div id="clock" class="mono"></div>
+  <button id="btnWho" class="hidden" title="Change operator or tablet name"></button>
+  <button id="btnTheme">Night</button>
+</header>
+<div id="link" class="link hidden" role="status"></div>
+
+<main>
+  <form id="codeForm" class="card hidden" autocomplete="off">
+    <h1>Log from this tablet</h1>
+    <label>Tablet code<input id="code" inputmode="numeric" maxlength="6" autocomplete="off" class="mono"></label>
+    <p class="muted">It is in the logger, under Setup › Tablet.</p>
+    <p id="codeMsg" class="bad" role="alert"></p>
+    <button class="primary" type="submit">Continue</button>
+  </form>
+
+  <form id="whoForm" class="card hidden" autocomplete="off">
+    <h1>Who is operating?</h1>
+    <div id="opList" class="chips"></div>
+    <label>Operator callsign<input id="wOp" class="mono call" maxlength="15" autocapitalize="characters" autocorrect="off" spellcheck="false" autocomplete="off"></label>
+    <label>Name for this tablet<input id="wName" maxlength="20" autocomplete="off" placeholder="Tablet 1"></label>
+    <label id="wGotaRow" class="check hidden"><input type="checkbox" id="wGota"> This is the GOTA station</label>
+    <p id="whoMsg" class="bad" role="alert"></p>
+    <button class="primary" type="submit">Start logging</button>
+  </form>
+
+  <section id="logger" class="hidden">
+    <form id="entry" autocomplete="off" novalidate>
+      <div class="row radio-row">
+        <label>Band<select id="fBand"></select></label>
+        <label>Mode<select id="fMode"></select></label>
+        <div id="clash" class="warnbox hidden"></div>
+      </div>
+      <div class="row">
+        <label class="f-call">Call<input data-f="call" class="call" autocapitalize="characters" autocorrect="off" spellcheck="false" autocomplete="off" enterkeyhint="next"></label>
+        <label class="contest f-class">Class<input data-f="class" autocapitalize="characters" autocorrect="off" spellcheck="false" autocomplete="off" enterkeyhint="next"></label>
+        <label class="contest f-section">Section<input data-f="section" autocapitalize="characters" autocorrect="off" spellcheck="false" autocomplete="off" enterkeyhint="go"></label>
+        <label class="general f-rst">Sent<input data-f="rst_sent" maxlength="6" autocorrect="off" spellcheck="false" autocomplete="off"></label>
+        <label class="general f-rst">Rcvd<input data-f="rst_rcvd" maxlength="6" autocorrect="off" spellcheck="false" autocomplete="off"></label>
+        <label class="pota f-park">Their park<input data-f="their_parks" maxlength="120" autocapitalize="characters" autocorrect="off" spellcheck="false" autocomplete="off"></label>
+        <label class="general f-name">Name<input data-f="name" maxlength="40" autocorrect="off" autocomplete="off"></label>
+        <label class="general f-qth">City<input data-f="qth" maxlength="60" autocorrect="off" autocomplete="off"></label>
+        <label class="general f-state">State / country<input data-f="state" maxlength="40" autocorrect="off" autocomplete="off"></label>
+        <label class="general f-notes">Notes<input data-f="notes" maxlength="300" autocomplete="off"></label>
+      </div>
+      <div id="hints" class="chips"></div>
+      <div id="status" class="status" role="status"></div>
+      <div class="row buttons">
+        <button id="btnLog" class="primary" type="submit">Log</button>
+        <button id="btnClear" type="button">Clear</button>
+        <button id="btnDelete" type="button" class="danger hidden">Delete</button>
+      </div>
+    </form>
+    <h2>Logged on this tablet <span id="count" class="muted"></span></h2>
+    <p class="muted" id="tapHelp">Tap a contact to correct it.</p>
+    <ul id="list"></ul>
+  </section>
+</main>
+<script src="/log/tablet.js"></script>
+</body>
+</html>

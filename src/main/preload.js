@@ -32,6 +32,7 @@ contextBridge.exposeInMainWorld('logger', {
   removeOperator: call('ops:remove'),
   checkFreq: call('freq:check'),
   setNetwork: call('settings:network'),
+  setTablet: call('settings:tablet'),
   setDashboard: call('settings:dashboard'),
   uploadNow: call('upload:now'),
   openAdmin: call('admin:open'),

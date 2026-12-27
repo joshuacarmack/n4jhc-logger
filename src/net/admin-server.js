@@ -19,6 +19,9 @@
 //   GET  /api/history      who edited or deleted contacts, newest first
 //                         (needs a session; text, kind, station, operator
 //                         and limit narrow it)
+//
+// The same port serves the tablet entry page under /log (see tablet.js). Either
+// one can be off while the other is on.
 
 const http = require('node:http');
 const fs = require('node:fs');
@@ -94,7 +97,7 @@ async function gatherStations(sync, self) {
   return summarize(self, results);
 }
 
-function startAdminServer({ port = 47813, host = '0.0.0.0', sync, localStatus, contacts, history, checkPassword, staticDir }) {
+function startAdminServer({ port = 47813, host = '0.0.0.0', sync, localStatus, contacts, history, checkPassword, staticDir, adminOn = () => true, tablet = null }) {
   const sessions = new Map(); // token -> expires
   const failures = new Map(); // ip -> [times]
   const loginLog = []; // recent login attempts, for the security panel
@@ -138,6 +141,8 @@ function startAdminServer({ port = 47813, host = '0.0.0.0', sync, localStatus, c
       res.end(JSON.stringify(obj));
     };
     try {
+      if (tablet && (url.pathname === '/log' || url.pathname.startsWith('/log/'))) return await tablet.handle(req, res, url, ip);
+      if (!adminOn()) return send(404, { ok: false, error: 'Not found' });
       if (req.method === 'GET' && STATIC[url.pathname]) {
         const [file, type] = STATIC[url.pathname];
         res.writeHead(200, { ...SECURITY_HEADERS, 'content-type': type });
