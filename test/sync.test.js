@@ -110,8 +110,19 @@ test('parses manual peer addresses', () => {
 });
 
 const calls = (store) => store.allQsos().map((q) => q.call).sort();
-const settled = (nodes) => until(() => nodes.every((x) => JSON.stringify(x.store.syncVector()) === JSON.stringify(nodes[0].store.syncVector())
-  || Object.entries(nodes[0].store.syncVector()).every(([o, s]) => x.store.syncVector()[o] === s)));
+
+// Everyone holds the same, and nothing has been sent for a while. Requests that
+// crossed on a slow computer can still bring the same contacts once more.
+async function settled(nodes, quietMs = 600) {
+  const state = () => JSON.stringify(nodes.map((x) => x.node.stats.served.changes));
+  const vector = (x) => JSON.stringify(Object.entries(x.store.syncVector()).sort());
+  let last = state();
+  let since = Date.now();
+  return until(() => {
+    if (state() !== last || nodes.some((x) => vector(x) !== vector(nodes[0]))) { last = state(); since = Date.now(); }
+    return Date.now() - since >= quietMs;
+  }, 15000);
+}
 
 function tempDir(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'n4jhc-'));
