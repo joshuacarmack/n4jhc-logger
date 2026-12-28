@@ -8,7 +8,7 @@ To release: add your changes under **Unreleased** as you go. When releasing,
 rename that heading to the new version and date (`## 0.1.4 - 2026-12-21`),
 bump `version` in package.json to match, and run the release workflow.
 
-## Unreleased
+## 0.1.18 - 2026-12-28
 
 - Fixed: copying the logger's data folder to another laptop could make other stations miss contacts, because both laptops used the same station identity. A copy now becomes its own station. Copies already in use sort themselves out when they meet on the network, and so does a log put back from a backup. Give the copy its own station name in Setup.
 - Fixed: opening the logger twice on one computer ran two copies on the same log. The second one now just brings up the first.
