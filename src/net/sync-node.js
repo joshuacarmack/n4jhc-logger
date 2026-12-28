@@ -23,6 +23,7 @@ const MAX_BODY = 8 * 1024 * 1024;
 const ONLINE_MS = 10000;
 const HISTORY_MINUTES = 60;
 const LOG_SIZE = 300;
+const FORGET_MS = 120000;
 
 function sign(key, body) {
   return crypto.createHmac('sha256', String(key)).update(body).digest('hex');
@@ -66,7 +67,7 @@ class SyncNode extends EventEmitter {
   // store: LogStore. getConfig(): { eventKey, manualPeers: [] }.
   // stationInfo(): { name, operator, band, mode, role, display, tabletPort, tablets } for the network panel.
   // statusInfo(): this station's full status for the admin dashboard (no secrets).
-  constructor({ store, getConfig, stationInfo, statusInfo = () => ({}), port = 47812, udpPort = 47811, pullEveryMs = 1500, announceEveryMs = 3000, discovery = true }) {
+  constructor({ store, getConfig, stationInfo, statusInfo = () => ({}), port = 47812, udpPort = 47811, pullEveryMs = 1500, announceEveryMs = 3000, discovery = true, forgetMs = FORGET_MS }) {
     super();
     this.store = store;
     this.getConfig = getConfig;
@@ -87,6 +88,9 @@ class SyncNode extends EventEmitter {
     this.pullEveryMs = pullEveryMs;
     this.announceEveryMs = announceEveryMs;
     this.discovery = discovery;
+    this.forgetMs = forgetMs;
+    // Tells our own announcements from those of another logger using the same station id.
+    this.run = crypto.randomUUID();
     this.peers = new Map(); // key "address:port" -> peer record
     this.foreign = new Map(); // stations announcing another event key: id -> last heard
     this.inFlight = new Set();
@@ -105,7 +109,28 @@ class SyncNode extends EventEmitter {
   }
 
   info() {
-    return { id: this.stationId, port: this.port, clock: Date.now(), protocol: PROTOCOL, vector: this.store.syncVector(), ...this.stationInfo() };
+    return { id: this.stationId, run: this.run, port: this.port, clock: Date.now(), protocol: PROTOCOL, vector: this.store.syncVector(), ...this.stationInfo() };
+  }
+
+  // Two copies of one log share a station id. True if `from` proves it: the same id
+  // in another logger, or changes under our id that we never made.
+  _idTaken(from, vector) {
+    if (from.id === this.stationId) return from.run !== this.run;
+    return ((vector || {})[this.stationId] || 0) > (this.store.syncVector()[this.stationId] || 0);
+  }
+
+  // A station using an id we gave up, because it was in use twice, must give it up too.
+  _isTwin(from) {
+    if (from.id === this.stationId) return from.run !== this.run;
+    // Without `run` it's an older version, which wouldn't understand: sync with it as usual.
+    return Boolean(from.run) && this.store.getMeta('former_ids', []).includes(from.id);
+  }
+
+  _splitIdentity() {
+    this.store.splitIdentity();
+    this._log('identity', 'Another copy of this log was using the same station id, so this station took a new one');
+    this.emit('changed', { applied: 0, sharedChanged: false });
+    this._announce();
   }
 
   // ---- admin counters ------------------------------------------------------
@@ -244,7 +269,7 @@ class SyncNode extends EventEmitter {
   poke() {
     if (!this.udp || !this.key()) return;
     this.stats.udp.pokesOut++;
-    this._sendUdp({ t: 'n4jhc-poke', v: PROTOCOL, k: keyId(this.key()), id: this.stationId, port: this.port });
+    this._sendUdp({ t: 'n4jhc-poke', v: PROTOCOL, k: keyId(this.key()), id: this.stationId, run: this.run, port: this.port });
   }
 
   // Peers as the network panel shows them.
@@ -294,7 +319,7 @@ class SyncNode extends EventEmitter {
       }
       let msg;
       try { msg = JSON.parse(body); } catch { res.writeHead(400).end(); return; }
-      if (!msg.from || msg.from.id === this.stationId) { res.writeHead(400).end(); return; }
+      if (!msg.from || (msg.from.id === this.stationId && (msg.from.run === this.run || req.url !== '/n4jhc/sync'))) { res.writeHead(400).end(); return; }
 
       if (req.url === '/n4jhc/status') {
         let status;
@@ -304,6 +329,15 @@ class SyncNode extends EventEmitter {
         res.end(out);
         return;
       }
+
+      if (this._isTwin(msg.from)) {
+        const out = JSON.stringify({ from: this.info(), twin: msg.from.id, changes: [], shared: {} });
+        res.writeHead(200, { 'content-type': 'application/json', 'x-n4jhc-sig': sign(key, out) });
+        res.end(out);
+        if (msg.from.id === this.stationId) this._splitIdentity();
+        return;
+      }
+      if (this._idTaken(msg.from, msg.vector)) this._splitIdentity();
 
       // The asker's shared settings ride along, so settings spread both ways.
       this._applyShared(msg.shared);
@@ -332,10 +366,12 @@ class SyncNode extends EventEmitter {
   // ---- client ------------------------------------------------------------
   pullAll() {
     if (this.stopped || !this.key()) return;
+    const manual = new Set();
     for (const m of this.getConfig().manualPeers || []) {
       const hp = parseHostPort(m, 47812);
-      if (hp) this._ensurePeer(hp.address, hp.port, { manual: true });
+      if (hp) manual.add(this._ensurePeer(hp.address, hp.port, { manual: true }));
     }
+    for (const [k, p] of this.peers) if (p.manual && !manual.has(k)) p.manual = false; // taken out of Setup
     for (const k of this.peers.keys()) this._pullFrom(k);
   }
 
@@ -346,6 +382,7 @@ class SyncNode extends EventEmitter {
     try {
       for (let round = 0; round < 20; round++) {
         const key = this.key();
+        const me = this.stationId;
         const t0 = Date.now();
         const body = JSON.stringify({ from: this.info(), vector: this.store.syncVector(), shared: this.store.sharedSnapshot() });
         const res = await fetch(`${this._baseUrl(peer)}/n4jhc/sync`, {
@@ -358,7 +395,9 @@ class SyncNode extends EventEmitter {
         if (!signatureOk(key, text, res.headers.get('x-n4jhc-sig'))) throw new Error('Bad signature from peer');
         const msg = JSON.parse(text);
         const t1 = Date.now();
-        if (msg.from?.id === this.stationId) { this.peers.delete(peerKey); return; } // talking to ourselves
+        if (msg.from?.run === this.run) { this.peers.delete(peerKey); return; } // talking to ourselves
+        if (this.stationId !== me) continue; // got a new id meanwhile, so this answers the wrong question
+        if (msg.twin === me || this._idTaken(msg.from, msg.from.vector)) { this._splitIdentity(); continue; }
         const link = this._link(peer);
         const rtt = t1 - t0;
         const n = (msg.changes || []).length;
@@ -394,8 +433,8 @@ class SyncNode extends EventEmitter {
       this._link(peer).pullsFailed++;
       this.stats.pulls.failed++;
       this._bucket().pullsFailed++;
-      // Forget discovered peers that have been silent for 2 minutes; keep manual ones.
-      if (!peer.manual && peer.lastSeen && Date.now() - peer.lastSeen > 120000) {
+      // Forget peers that have been silent, or never answered, for 2 minutes; keep manual ones.
+      if (!peer.manual && Date.now() - (peer.lastSeen || peer.addedAt) > this.forgetMs) {
         this.peers.delete(peerKey);
         this._log('forget', `Forgot ${this._peerName(peer)} (${peer.address}) after 2 minutes of silence`);
       }
@@ -421,7 +460,7 @@ class SyncNode extends EventEmitter {
 
   _ensurePeer(address, port, extra = {}) {
     const k = this._peerKey(address, port);
-    if (!this.peers.has(k)) this.peers.set(k, { address, port, ...extra });
+    if (!this.peers.has(k)) this.peers.set(k, { address, port, addedAt: Date.now(), ...extra });
     else Object.assign(this.peers.get(k), extra);
     return k;
   }
@@ -464,13 +503,13 @@ class SyncNode extends EventEmitter {
 
   _announce() {
     if (!this.udp || !this.key()) return;
-    this._sendUdp({ t: 'n4jhc', v: PROTOCOL, k: keyId(this.key()), id: this.stationId, port: this.port });
+    this._sendUdp({ t: 'n4jhc', v: PROTOCOL, k: keyId(this.key()), id: this.stationId, run: this.run, port: this.port });
   }
 
   _onUdp(buf, rinfo) {
     let msg;
     try { msg = JSON.parse(buf.toString('utf8')); } catch { return; }
-    if (!msg || (msg.t !== 'n4jhc' && msg.t !== 'n4jhc-poke') || msg.id === this.stationId) return;
+    if (!msg || (msg.t !== 'n4jhc' && msg.t !== 'n4jhc-poke') || msg.run === this.run || (msg.id === this.stationId && !msg.run)) return;
     if (!this.key() || msg.k !== keyId(this.key())) {
       this.stats.udp.foreignKey++;
       if (this.foreign.size < 100 || this.foreign.has(msg.id)) this.foreign.set(msg.id, Date.now());

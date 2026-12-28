@@ -15,7 +15,7 @@ const { buildStats } = require('../core/stats');
 const { toAdif, toPotaFiles } = require('../core/adif');
 const { CONTACTS_NEEDED, isPota, parseParks, potaStats } = require('../core/parks');
 const { toCabrillo } = require('../core/cabrillo');
-const { rulesFor, DEFAULT_YEAR, EVENT_CHOICES, GENERAL_ID, isGeneral, isPublic, specialEventId, eventIdFor } = require('../core/rules');
+const { rulesFor, DEFAULT_YEAR, EVENT_CHOICES, GENERAL_ID, isGeneral, isPublic, specialEventId, eventIdFor, contestWindow } = require('../core/rules');
 const { STATE_GROUPS, isState, normalizeState } = require('../core/states');
 const { MODES, bandsFor } = require('../core/bands');
 const { DIVISIONS, SECTIONS, SHAPE_SECTIONS, suggestSections } = require('../core/sections');
@@ -33,7 +33,8 @@ const { NeuralVoices } = require('../rig/neural-voices');
 const { loggerMode, cwTimeline } = require('../rig/civ');
 const { bandForFreq } = require('../core/bandplan');
 const { startControlServer } = require('./control-server');
-const { checkForUpdate, REPO } = require('./update-check');
+const { checkForUpdate, holdInstall, REPO } = require('./update-check');
+const { machineMark } = require('./machine');
 const APP_VERSION = require('../../package.json').version;
 const { listContacts, matchesText } = require('../core/contacts');
 const { listHistory } = require('../core/history');
@@ -200,16 +201,22 @@ function station() {
 }
 
 function bonusNotes() {
-  return shared('bonus_notes', {});
+  return store.getSharedMap('bonus_notes', shared('bonus_notes', {}));
 }
 
 function claims() {
-  return shared('bonuses', {});
+  return store.getSharedMap('bonuses', shared('bonuses', {}));
 }
 
 // Operators known to this event: call, name and license class (E, A, G or T).
 function operators() {
-  return shared('operators', []);
+  const byCall = store.getSharedMap('operators', Object.fromEntries(shared('operators', []).map((o) => [o.call, o])));
+  return Object.values(byCall).sort((a, b) => a.call.localeCompare(b.call));
+}
+
+// For export file names. A slash (W4TRC/P) would make a folder.
+function fileCall(ev) {
+  return (ev.call || 'log').replace(/[\\/:*?"<>|]/g, '-');
 }
 
 function cleanEventName(text) {
@@ -306,7 +313,7 @@ async function runUpdateCheck(force = false) {
 function updateView() {
   return {
     current: APP_VERSION, available: updateInfo, dismissed: store.getMeta('update_dismissed', ''), checks: updateChecksOn(), lastChecked: updateLastChecked,
-    auto: canAutoUpdate(), installOnQuit: installOnQuit(), download: autoState,
+    auto: canAutoUpdate(), installOnQuit: installOnQuit(), held: Boolean(autoState) && installOnQuit() && installHeld(), download: autoState,
   };
 }
 
@@ -323,6 +330,12 @@ function canAutoUpdate() {
 
 function installOnQuit() {
   return store.getMeta('update_install_on_quit', true) !== false;
+}
+
+// Closing the logger in the middle of an event must not change its version.
+function installHeld() {
+  const last = store.allQsos().at(-1);
+  return holdInstall({ now: Date.now(), window: contestWindow(event()), lastContact: last ? last.ts_epoch : 0 });
 }
 
 function setupAutoUpdater() {
@@ -1414,19 +1427,17 @@ function registerIpc() {
     const call = normalizeCall(op && op.call);
     if (!looksLikeCall(call)) throw new Error('Operator callsign looks wrong');
     const license = ['E', 'A', 'G', 'T'].includes(op.license) ? op.license : '';
-    const list = operators().filter((o) => o.call !== call);
-    list.push({ call, name: String(op.name || '').trim(), license });
-    list.sort((a, b) => a.call.localeCompare(b.call));
-    store.setShared('operators', list);
+    store.setSharedEntry('operators', call, { call, name: String(op.name || '').trim(), license });
+    store.setShared('operators', operators());
     changed();
-    return list;
+    return operators();
   });
   handle('ops:remove', (callsign) => {
     requireUnlocked();
-    const list = operators().filter((o) => o.call !== normalizeCall(callsign));
-    store.setShared('operators', list);
+    store.setSharedEntry('operators', normalizeCall(callsign), null);
+    store.setShared('operators', operators());
     changed();
-    return list;
+    return operators();
   });
   handle('freq:check', (khz, band, modeGroup) => {
     const op = operators().find((o) => o.call === station().operator);
@@ -1436,26 +1447,22 @@ function registerIpc() {
   // settings password like the rest of the event setup.
   handle('bonus:set', (id, value) => {
     requireUnlocked();
-    const c = claims();
-    if (!value) delete c[id];
-    else c[id] = value;
-    store.setShared('bonuses', c);
+    store.setSharedEntry('bonuses', id, value);
+    store.setShared('bonuses', claims());
     changed();
-    return c;
+    return claims();
   });
 
   handle('bonus:note', (id, text) => {
     requireUnlocked();
-    const n = bonusNotes();
-    const t = String(text || '').trim().slice(0, 500);
-    if (!t) delete n[id]; else n[id] = t;
-    store.setShared('bonus_notes', n);
+    store.setSharedEntry('bonus_notes', id, String(text || '').trim().slice(0, 500));
+    store.setShared('bonus_notes', bonusNotes());
     changed();
-    return n;
+    return bonusNotes();
   });
   handle('summary:export', async () => {
     const ev = event();
-    const r = await dialog.showSaveDialog(win, { defaultPath: `${ev.call || 'log'}-field-day-summary.html`, filters: [{ name: 'Web page', extensions: ['html'] }] });
+    const r = await dialog.showSaveDialog(win, { defaultPath: `${fileCall(ev)}-field-day-summary.html`, filters: [{ name: 'Web page', extensions: ['html'] }] });
     if (r.canceled || !r.filePath) return null;
     const sum = buildSummary({ qsos: store.allQsos(), event: ev, claims: claims(), notes: bonusNotes(), operators: operators(), version: app.getVersion() });
     writeAtomic(r.filePath, sum.html);
@@ -1482,7 +1489,7 @@ function registerIpc() {
     if (!print) throw new Error('Unknown page to print');
     const ev = event();
     const html = print.build({ qsos: store.allQsos(), event: ev, options: options || {} });
-    const r = await dialog.showSaveDialog(win, { defaultPath: `${(ev.call || 'log').replace(/\//g, '-')}-${fileSlug(ev)}-${print.name}.pdf`, filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+    const r = await dialog.showSaveDialog(win, { defaultPath: `${fileCall(ev)}-${fileSlug(ev)}-${print.name}.pdf`, filters: [{ name: 'PDF', extensions: ['pdf'] }] });
     if (r.canceled || !r.filePath) return null;
     const pdf = await htmlToPdf(html, print.pdf);
     try {
@@ -1551,7 +1558,7 @@ function registerIpc() {
 
   handle('export:adif', async () => {
     const ev = event();
-    const r = await dialog.showSaveDialog(win, { defaultPath: `${(ev.call || 'log').replace(/\//g, '-')}-${fileSlug(ev)}.adi`, filters: [{ name: 'ADIF', extensions: ['adi'] }] });
+    const r = await dialog.showSaveDialog(win, { defaultPath: `${fileCall(ev)}-${fileSlug(ev)}.adi`, filters: [{ name: 'ADIF', extensions: ['adi'] }] });
     if (r.canceled || !r.filePath) return null;
     writeAtomic(r.filePath, toAdif(store.allQsos(), ev, { version: app.getVersion() }));
     return r.filePath;
@@ -1588,7 +1595,7 @@ function registerIpc() {
   handle('export:cabrillo', async () => {
     const ev = event();
     if (isGeneral(ev)) throw new Error('Cabrillo is for contests. Export ADIF for this log.');
-    const r = await dialog.showSaveDialog(win, { defaultPath: `${ev.call || 'log'}-field-day.log`, filters: [{ name: 'Cabrillo', extensions: ['log', 'cbr'] }] });
+    const r = await dialog.showSaveDialog(win, { defaultPath: `${fileCall(ev)}-field-day.log`, filters: [{ name: 'Cabrillo', extensions: ['log', 'cbr'] }] });
     if (r.canceled || !r.filePath) return null;
     writeAtomic(r.filePath, toCabrillo(store.allQsos(), ev, claims(), { createdBy: `N4JHC Logger ${app.getVersion()}` }));
     return r.filePath;
@@ -1651,9 +1658,21 @@ function openVisitorWindow() {
   visitorWin.on('closed', () => { visitorWin = null; powerSaveBlocker.stop(awake); });
 }
 
+// Opened a second time on this computer: show the one already running, so two
+// don't write to one log. A development copy on its own log (N4JHC_DB) may run beside it.
+const onlyOne = Boolean(process.env.N4JHC_DB) || app.requestSingleInstanceLock();
+if (!onlyOne) app.quit();
+app.on('second-instance', () => {
+  if (!win || win.isDestroyed()) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+});
+
 app.whenReady().then(() => {
+  if (!onlyOne) return;
   dbFile = process.env.N4JHC_DB || path.join(app.getPath('userData'), 'n4jhc-log.sqlite');
-  store = new LogStore(dbFile);
+  store = new LogStore(dbFile, { machine: machineMark() });
   store.setEventContext(eventContext);
   synth = new Synthesizer({ cacheDir: path.join(app.getPath('userData'), 'voice-cache'), neural: new NeuralVoices({ dir: path.join(app.getPath('userData'), 'voices') }) });
   tablet = new Tablet({
@@ -1745,6 +1764,7 @@ app.on('before-quit', () => {
   if (controlServer) controlServer.close();
   if (adminServer) adminServer.close();
   if (sync) sync.stop();
+  if (store && autoUpdater && installHeld()) autoUpdater.autoInstallOnAppQuit = false;
   if (store) { runBackup(); store.close(); store = null; }
 });
 

@@ -28,7 +28,19 @@ class IcomRig extends SerialRig {
 
   async open() {
     await this._openPort({ baudRate: this.baudRate, linesOff: true });
-    this._set({ connected: true, error: null });
+    // Any port opens, so it only counts as connected once the radio has answered.
+    let fr = null;
+    for (let i = 0; i < 3 && !this.closing && !(fr && fr.data); i++) fr = await this._command(civ.CMD.READ_FREQ);
+    if (this.closing) return;
+    if (!fr || !fr.data) {
+      const { port } = this;
+      this.port = null;
+      await new Promise((r) => port.close(() => r()));
+      const error = `No Icom answered on ${this.path}. Check that the radio is on, and the port, baud rate and CI-V address.`;
+      this._set({ connected: false, error });
+      throw new Error(error);
+    }
+    this._set({ connected: true, error: null, freqHz: civ.decodeFreq(fr.data) });
     this._startPolling();
   }
 

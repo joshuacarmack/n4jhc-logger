@@ -117,3 +117,12 @@ test('messages: CQ POTA, and the park number in CW and spoken', () => {
   assert.equal(fillMacro(POTA_MACROS[7].cw, ctx), 'US-2169 US-4567');
   assert.equal(spokenText('{MYPARK}.', { myPark: 'US-2169' }), 'Uniform Sierra, Two One Six Nine.');
 });
+
+test('changing only their parks shows in the edit history', () => {
+  const s = new LogStore(':memory:');
+  s.setEventContext({ id: 'SE-POTA', general: true, parks: ['US-2169'] });
+  const q = s.logQso({ call: 'N0AW', band: '20m', mode: 'SSB', their_parks: '0008' }, { operator: 'N4JHC' });
+  s.updateQso(q.id, { their_parks: '0009' }, { operator: 'N4JHC' });
+  assert.deepEqual(s.history().map((e) => e.fields), [[{ field: 'their_parks', label: 'Their parks', from: 'US-0008', to: 'US-0009' }]]);
+  s.close();
+});

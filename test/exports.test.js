@@ -30,6 +30,18 @@ test('ADIF has a header and one record per QSO with correct lengths', () => {
   assert.match(adif, /<STATION_CALLSIGN:5>K4GTA /);
 });
 
+test('other digital modes export with their ADIF names and count as digital', () => {
+  const s = new LogStore(':memory:');
+  const q = s.logQso({ call: 'K1ABC', class: '2A', section: 'CT', band: '40m', mode: 'JS8' });
+  assert.equal(q.mode_group, 'DG');
+  s.logQso({ call: 'K1ABD', class: '2A', section: 'CT', band: '40m', mode: 'CONTESTIA' });
+  const adif = toAdif(s.allQsos(), event);
+  assert.match(adif, /<MODE:4>MFSK <SUBMODE:3>JS8 /);
+  assert.match(adif, /<MODE:8>CONTESTI /);
+  assert.match(toCabrillo(s.allQsos(), event), /^QSO: +7000 +DG /m);
+  s.close();
+});
+
 test('Cabrillo has the Field Day header and skips dupes', () => {
   const cab = toCabrillo(sample(), event, { media: true });
   const lines = cab.trimEnd().split('\r\n');

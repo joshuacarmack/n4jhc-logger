@@ -90,7 +90,8 @@ function parseUtcTime(text, current) {
 
 class LogStore {
   // file: path to the SQLite file, or ':memory:'. now: clock, swappable in tests.
-  constructor(file, { now = () => Date.now() } = {}) {
+  // machine: something that tells this computer from others, null if unknown.
+  constructor(file, { now = () => Date.now(), machine = null } = {}) {
     this.db = openDatabase(file);
     this.db.exec(SCHEMA);
     // Added later: which event (FD2027, WFD2027) each QSO belongs to. '' = logged
@@ -107,6 +108,15 @@ class LogStore {
       this.stationId = crypto.randomUUID();
       this.setMeta('station_id', this.stationId);
     }
+    // The log was copied here from another computer. Two stations with one id would
+    // number their contacts alike, and others would miss some, so this one gets its own.
+    this.copied = false;
+    if (machine) {
+      const was = this.getMeta('machine');
+      this.copied = Boolean(was) && was !== machine;
+      if (this.copied) this._newStationId();
+      if (was !== machine) this.setMeta('machine', machine);
+    }
     this._lastMs = 0;
     this._counter = 0;
     // Carry on from the newest version already here, so a change made after a
@@ -114,6 +124,27 @@ class LogStore {
     const newest = this.db.prepare('SELECT MAX(version) AS v FROM changes').get();
     if (newest && newest.v) this._observeVersion(newest.v);
     for (const rec of Object.values(this.sharedSnapshot())) if (rec && rec.version) this._observeVersion(rec.version);
+  }
+
+  _newStationId() {
+    this.stationId = crypto.randomUUID();
+    this.setMeta('station_id', this.stationId);
+  }
+
+  // Sync found this station's id in use by another copy of the log, or changes
+  // under it that this log never made (it was put back from a backup). Numbers may
+  // already have been used twice, so take a new id and hand out everything this
+  // station ever logged again under it. Contacts keep their ids and versions, so
+  // stations that have them see no difference.
+  splitIdentity() {
+    const old = this.stationId;
+    transaction(this.db, () => {
+      this._newStationId();
+      this.db.prepare('UPDATE changes SET id = lower(hex(randomblob(16))), origin = ? WHERE origin = ?').run(this.stationId, old);
+      this.setMeta('former_ids', [...this.getMeta('former_ids', []), old].slice(-20));
+      this.db.prepare("DELETE FROM meta WHERE k = 'upload_state'").run(); // counted under the old id
+    });
+    return old;
   }
 
   // Added with general logging. A station that synced such contacts while still on
@@ -179,6 +210,25 @@ class LogStore {
   sharedWithPrefix(prefix) {
     const hits = Object.entries(this.sharedSnapshot()).filter(([k, rec]) => k.startsWith(prefix) && rec.value);
     return Object.fromEntries(hits.map(([k, rec]) => [k.slice(prefix.length), rec.value]));
+  }
+
+  // A shared list kept one entry at a time, so two stations changing different
+  // entries at once both count. The whole list is saved as well, for stations on
+  // versions before this and for lists made by them.
+  getSharedMap(name, base = this.getShared(name) || {}) {
+    const out = { ...base };
+    for (const [k, rec] of Object.entries(this.sharedSnapshot())) {
+      if (!k.startsWith(name + ':')) continue;
+      const key = k.slice(name.length + 1);
+      if (rec.value) out[key] = rec.value;
+      else delete out[key];
+    }
+    return out;
+  }
+
+  // value: null or empty takes the entry out.
+  setSharedEntry(name, key, value) {
+    this.setShared(`${name}:${key}`, value || null);
   }
 
   sharedSnapshot() {
@@ -330,6 +380,8 @@ class LogStore {
     return transaction(this.db, () => {
       const seen = this.db.prepare('SELECT 1 AS x FROM changes WHERE id = ?').get(change.id);
       if (seen) return false;
+      // Two copies of one log used this number. The one that made this change sends it again under a new id.
+      if (this.db.prepare('SELECT 1 AS x FROM changes WHERE origin = ? AND seq = ?').get(change.origin, change.seq)) return false;
       this.db.prepare(`INSERT INTO changes (id, origin, seq, version, op, qso_id, body, received_at)
                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(change.id, change.origin, change.seq, change.version, change.op, change.qso_id,

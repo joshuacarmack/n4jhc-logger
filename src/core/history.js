@@ -7,7 +7,7 @@
 const FIELDS = [
   ['call', 'Call'], ['class', 'Class'], ['section', 'Section'], ['band', 'Band'], ['mode', 'Mode'], ['freq_khz', 'kHz'],
   ['ts_epoch', 'Time'], ['operator', 'Operator'], ['role', 'Role'], ['rst_sent', 'Report sent'], ['rst_rcvd', 'Report received'],
-  ['name', 'Name'], ['qth', 'QTH'], ['state', 'State'], ['grid', 'Grid'], ['notes', 'Notes'],
+  ['name', 'Name'], ['qth', 'QTH'], ['state', 'State'], ['grid', 'Grid'], ['their_parks', 'Their parks'], ['notes', 'Notes'],
 ];
 
 const value = (body, field) => body[field] ?? '';
