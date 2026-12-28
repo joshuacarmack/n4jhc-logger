@@ -108,6 +108,8 @@ export class CwReader {
       if (this.audio !== a) return;
       this.error = err.message || String(err);
       this.render();
+      // The sound device may be busy or still starting up: keep trying.
+      setTimeout(() => { if (this.audio === a) { this.stop(); this.loadInputs(); } }, 5000);
     }
   }
 

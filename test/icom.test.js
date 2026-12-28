@@ -231,3 +231,19 @@ test('a scan reports the manual notch, and notices when it is turned off', async
   assert.equal(rig.state.scan, null);
   await rig.close();
 });
+
+test('a port with no Icom on it does not count as connected', async () => {
+  const { radio, rig: ok } = await connect();
+  assert.equal(ok.state.connected, true);
+  await ok.close();
+  let closed = 0;
+  const openPort = async () => { const p = radio.port(); p.write = () => true; const { close } = p; p.close = (cb) => { closed++; close(cb); }; return p; };
+  const rig = new IcomRig({ path: 'COM9', timeoutMs: 20, openPort });
+  const seen = [];
+  rig.on('state', (s) => seen.push(s.connected));
+  await assert.rejects(rig.open(), /No Icom answered on COM9/);
+  assert.ok(!seen.includes(true));
+  assert.match(rig.state.error, /No Icom answered on COM9/);
+  assert.equal(closed, 1, 'the port is free for the next try');
+  await rig.close();
+});

@@ -45,6 +45,12 @@ const MODES = [
   { id: 'FT4', group: 'DG', adif: { mode: 'MFSK', submode: 'FT4' } },
   { id: 'RTTY', group: 'DG', adif: { mode: 'RTTY' } },
   { id: 'PSK31', group: 'DG', adif: { mode: 'PSK', submode: 'PSK31' } },
+  { id: 'PSK63', group: 'DG', adif: { mode: 'PSK', submode: 'PSK63' } },
+  { id: 'JS8', group: 'DG', adif: { mode: 'MFSK', submode: 'JS8' } },
+  { id: 'OLIVIA', group: 'DG', adif: { mode: 'OLIVIA' } },
+  { id: 'MFSK', group: 'DG', adif: { mode: 'MFSK' } },
+  { id: 'CONTESTIA', group: 'DG', adif: { mode: 'CONTESTI' } },
+  { id: 'THOR', group: 'DG', adif: { mode: 'THOR' } },
 ];
 
 const MODE_IDS = MODES.map((m) => m.id);

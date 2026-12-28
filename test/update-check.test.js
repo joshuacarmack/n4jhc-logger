@@ -45,3 +45,29 @@ test('release notes script uses the changelog and refuses a version without one'
   assert.equal(changelogSection(log, '0.1.40'), null);
   assert.equal(changelogSection('## 0.2.0\n\n## 0.1.0\n- x', '0.2.0'), null);
 });
+
+test('closing the logger holds an update back during an event', () => {
+  const { holdInstall } = require('../src/main/update-check');
+  const { contestWindow } = require('../src/core/rules');
+  const window = contestWindow({ contest: 'WFD', year: 2027 });
+  const h = 3600000;
+  assert.equal(holdInstall({ now: window.start + h, window, lastContact: 0 }), true);
+  assert.equal(holdInstall({ now: window.start - h, window, lastContact: 0 }), false);
+  assert.equal(holdInstall({ now: window.end + h, window, lastContact: window.end - h }), true);
+  assert.equal(holdInstall({ now: window.end + 13 * h, window, lastContact: window.end - h }), false);
+  assert.equal(holdInstall({ now: window.start, window: null, lastContact: 0 }), false);
+});
+
+test('the computer mark is steady, differs between computers, and is null when unknown', () => {
+  const { machineMark } = require('../src/main/machine');
+  const pc = (id) => ({ win32: () => [id, id] });
+  assert.equal(machineMark('win32', pc('a')), machineMark('win32', pc('a')));
+  assert.notEqual(machineMark('win32', pc('a')), machineMark('win32', pc('b')));
+  assert.equal(machineMark('win32', { win32: () => null }), null);
+  assert.equal(machineMark('win32', { win32: () => { throw new Error('no'); } }), null);
+  assert.equal(machineMark('plan9'), null);
+});
+
+test('a real Windows PC or Mac gives a mark', { skip: !['win32', 'darwin'].includes(process.platform) }, () => {
+  assert.match(require('../src/main/machine').machineMark(), /^[0-9a-f]{32}$/);
+});

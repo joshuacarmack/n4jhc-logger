@@ -63,4 +63,14 @@ async function checkForUpdate(currentVersion, { fetchImpl = globalThis.fetch, ti
   }
 }
 
-module.exports = { compareVersions, checkForUpdate, whatsNew, LATEST_URL, REPO };
+const HOLD_AFTER_CONTACT_MS = 12 * 60 * 60 * 1000;
+
+// Should closing the logger leave a downloaded update for later? Yes during the
+// contest, and while contacts have been logged in the last 12 hours.
+// window: contestWindow(event), or null. lastContact: ms, 0 if none.
+function holdInstall({ now, window, lastContact }) {
+  if (window && now >= window.start && now < window.end) return true;
+  return lastContact > 0 && now - lastContact < HOLD_AFTER_CONTACT_MS;
+}
+
+module.exports = { holdInstall, compareVersions, checkForUpdate, whatsNew, LATEST_URL, REPO };

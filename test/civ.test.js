@@ -48,6 +48,9 @@ test('rig modes map to logger modes, keeping a picked digital mode', () => {
   assert.equal(civ.loggerMode('USB', 'CW'), 'SSB');
   assert.equal(civ.loggerMode('USB', 'FT8'), 'FT8');
   assert.equal(civ.loggerMode('FM', 'SSB'), 'FM');
+  assert.equal(civ.loggerMode('USB', 'OLIVIA'), 'OLIVIA');
+  assert.equal(civ.loggerMode('PSK', 'PSK63'), 'PSK63');
+  assert.equal(civ.loggerMode('PSK', 'CW'), 'PSK31');
 });
 
 test('macros fill in our call, class, section and theirs', () => {

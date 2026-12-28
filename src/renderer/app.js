@@ -1100,7 +1100,7 @@ function renderUpdate() {
   const bar = $('updateBar');
   let html = '';
   if (u.auto && d && d.status === 'downloaded') {
-    html = `<span class="msg"><b>N4JHC Logger ${esc(d.version)} is downloaded.</b> ${u.installOnQuit ? 'It installs when you close the logger, or now:' : 'Install it between contests; the log is kept.'}</span><button id="uInstall" class="primary">Restart and install</button>${u.dismissed === d.version ? '' : '<button id="uLater">Later</button>'}`;
+    html = `<span class="msg"><b>N4JHC Logger ${esc(d.version)} is downloaded.</b> ${u.held ? 'It waits until the event is over. To install it anyway:' : u.installOnQuit ? 'It installs when you close the logger, or now:' : 'Install it between contests; the log is kept.'}</span><button id="uInstall" class="primary">Restart and install</button>${u.dismissed === d.version ? '' : '<button id="uLater">Later</button>'}`;
     if (u.dismissed === d.version) html = '';
   } else if (u.auto && d && d.status === 'downloading') {
     html = u.dismissed === d.version ? '' : `<span class="msg">Downloading N4JHC Logger ${esc(d.version)} in the background… ${d.percent || 0}%</span><button id="uLater">Hide</button>`;
@@ -1332,7 +1332,14 @@ async function recallParked(slot) {
   scheduleCheck();
 }
 
+// One at a time: a second Enter while the first is being logged would log it twice.
 async function submit() {
+  if (S.submitting) return false;
+  S.submitting = true;
+  try { return await submitEntry(); } finally { S.submitting = false; }
+}
+
+async function submitEntry() {
   for (const el of [F.call, F.cls, F.section, F.time, ...Object.values(G)]) el.classList.remove('field-error');
   let section = F.section.value.trim();
   const hints = sectionHints(section);

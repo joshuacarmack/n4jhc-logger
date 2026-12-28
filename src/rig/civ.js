@@ -1,5 +1,7 @@
 'use strict';
 
+const { MODES } = require('../core/bands');
+
 // Icom CI-V protocol pieces, kept free of serial I/O so they can be tested.
 // Frame: FE FE <to> <from> <cmd> [sub] [data...] FD
 // References: IC-7300 CI-V command table (commands 03, 04, 14 0C, 17, 28).
@@ -132,14 +134,16 @@ function cwDurationMs(text, wpm) {
   return Math.round(cwTimeline(text).units * (1200 / (Number(wpm) || 25)));
 }
 
+const DIGITAL_MODES = MODES.filter((m) => m.group === 'DG').map((m) => m.id);
+
 // Map what the radio reports to the logger's modes. Data on USB/LSB (FT8 and
 // friends) can't be told apart from phone by mode alone, so a digital mode the
 // operator picked is kept.
-function loggerMode(rigMode, currentMode, digitalModes = ['FT8', 'FT4', 'RTTY', 'PSK31']) {
+function loggerMode(rigMode, currentMode, digitalModes = DIGITAL_MODES) {
   switch (rigMode) {
     case 'CW': case 'CW-R': return 'CW';
     case 'RTTY': case 'RTTY-R': return 'RTTY';
-    case 'PSK': case 'PSK-R': return 'PSK31';
+    case 'PSK': case 'PSK-R': return /^PSK/.test(currentMode) ? currentMode : 'PSK31';
     case 'FM': return 'FM';
     case 'AM': return 'AM';
     case 'USB': case 'LSB': return digitalModes.includes(currentMode) ? currentMode : 'SSB';

@@ -8,6 +8,20 @@ To release: add your changes under **Unreleased** as you go. When releasing,
 rename that heading to the new version and date (`## 0.1.4 - 2026-12-21`),
 bump `version` in package.json to match, and run the release workflow.
 
+## Unreleased
+
+- Fixed: copying the logger's data folder to another laptop could make other stations miss contacts, because both laptops used the same station identity. A copy now becomes its own station. Copies already in use sort themselves out when they meet on the network, and so does a log put back from a backup. Give the copy its own station name in Setup.
+- Fixed: opening the logger twice on one computer ran two copies on the same log. The second one now just brings up the first.
+- Fixed: when two stations added operators or bonus claims at the same moment, or while the network was split, one of the changes was lost. Both now count, once every station has this version.
+- Closing the logger no longer installs an update during the contest, or within 12 hours of the last contact. **Restart and install** still does it right away.
+- An Icom radio now shows as connected only once it has answered. On a wrong port or CI-V address the logger says so, and keeps trying.
+- New digital modes: PSK63, JS8, Olivia, MFSK, Contestia and Thor.
+- Fixed: pressing Enter twice at the same instant could log a contact twice.
+- The edit history shows changes to the other station's parks.
+- Exported file names work for a callsign with a slash, such as W4TRC/P.
+- A network address that never answers leaves the station list after 2 minutes, unless it is under Manual peers.
+- The CW reader tries again by itself when the sound device doesn't start.
+
 ## 0.1.17 - 2026-12-27
 
 - New: log from a tablet or phone, as a spare if a laptop dies. Turn it on in Setup › Tablet, scan the QR code with the tablet, and log in its browser. It uses the event wifi and needs no internet and no app.
