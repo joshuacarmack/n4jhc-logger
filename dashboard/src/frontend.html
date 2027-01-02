@@ -358,9 +358,13 @@ nav {
     </div>
 
   </div>
+
+  <footer style="margin-top:24px;text-align:center;color:var(--muted);font-size:0.85rem">&copy; <span id="copyright-year">2027</span> Kingsport Amateur Radio Club. All rights reserved.</footer>
 </div>
 
 <script>
+document.getElementById('copyright-year').textContent = new Date().getFullYear();
+
 var SECTIONS = {
   US: ["CT","EMA","ME","NH","RI","VT","WMA",
        "ENY","NLI","NNJ","NNY","SNJ","WNY",
